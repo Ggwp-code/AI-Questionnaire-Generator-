@@ -465,3 +465,18 @@ def test_options_omits_disabled_question_types(client, ctx):
     qts[off] = qts[off].model_copy(update={"enabled": False})
     keys = [q["key"] for q in client.get("/api/options", headers=h(A)).json()["question_types"]]
     assert off not in keys and keys == rest
+
+
+def test_slot_steps_listed_in_order(client, paper):
+    r = client.get(f"/api/papers/{paper}/slots/1/steps", headers=h(A))
+    assert r.status_code == 200
+    steps = r.json()
+    assert steps and set(steps[0]) == {"stage", "attempt", "outcome", "feedback", "revision_id", "model", "created_at"}
+    stages = [s["stage"] for s in steps]
+    assert stages[0] == "reader" and "writer" in stages and stages[-1] == "output" and steps[-1]["outcome"] == "released"
+    assert [s["created_at"] for s in steps] == sorted(s["created_at"] for s in steps)
+    assert client.get(f"/api/papers/{paper}/slots/99/steps", headers=h(A)).status_code == 404
+
+
+def test_slot_steps_hidden_from_other_subjects(client, paper):
+    assert client.get(f"/api/papers/{paper}/slots/1/steps", headers=h(B)).status_code == 404

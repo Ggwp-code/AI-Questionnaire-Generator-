@@ -88,6 +88,11 @@ class Settings(BaseSettings):
     cf_queue_ingestion_id: str | None = None
     cf_queue_generation_id: str | None = None
 
+    # Verifier for model-written programs: a separate service, or a local subprocess for development only
+    verifier_mode: Literal["service", "subprocess"] = "subprocess"
+    verifier_url: str | None = None
+    verifier_token: SecretStr | None = None
+
     # Exports
     pdf_font_regular: Path | None = None
     pdf_font_bold: Path | None = None
@@ -120,7 +125,7 @@ class Settings(BaseSettings):
     def secret_values(self) -> list[str]:
         """Plain secret values, used only by the log redaction filter."""
         values: list[str] = []
-        for name in ("signing_secret", "internal_dispatch_token", "s3_access_key_id", "s3_secret_access_key", "cf_api_token"):
+        for name in ("signing_secret", "internal_dispatch_token", "s3_access_key_id", "s3_secret_access_key", "cf_api_token", "verifier_token"):
             secret = getattr(self, name)
             if secret is not None and secret.get_secret_value():
                 values.append(secret.get_secret_value())
@@ -144,6 +149,11 @@ def consistency_problems(s: Settings) -> list[str]:
             problems.append("DATABASE_URL must point to PostgreSQL on hosted profiles")
         if not s.pdf_font_regular:
             problems.append("PDF_FONT_REGULAR is required on hosted profiles")
+        if s.verifier_mode != "service":
+            problems.append("VERIFIER_MODE must be 'service' on hosted profiles")
+
+    if s.verifier_mode == "service" and not s.verifier_url:
+        problems.append("VERIFIER_URL is required when VERIFIER_MODE is 'service'")
 
     if "*" in s.allowed_origins:
         problems.append("ALLOWED_ORIGINS must list explicit origins; '*' is not accepted")

@@ -67,7 +67,8 @@ generation:
     - {key: medium, label: Medium, description: A few steps or a comparison}
     - {key: hard, label: Hard, description: Multi-step reasoning}
   mcq_option_count: 4
-  max_revisions: 1
+  max_writer_rounds: 2
+  max_codegen_rounds: 2
   reviewer_enabled: true
   escalate_disputed_reviews: true
   numeric_relative_tolerance: 0.01
@@ -78,6 +79,7 @@ generation:
     - '(?i)lorem ipsum'
     - '(?i)\bTODO\b'
     - '(?i)sample question'
+  words_per_mark: {min: 5, max: 120}
 concurrency:
   worker_threads: 2
   per_paper: "${TRIBUNAL_PER_PAPER:-2}"
@@ -98,3 +100,4 @@ text_policy:
   preserve_codepoints: ["0023", "002A", "0030-0039", "00A9", "00AE", "2122", "2139", "2194-2199", "21A9-21AA", "27A1", "2934-2935", "2B05-2B07", "2640", "2642", "2660", "2663", "2665", "2666"]
 export: {pdf_font_size: 11, pdf_margin_mm: 18, include_citations_in_answer_key: true}
 observability: {include_paper_text_in_logs: false}
+verifier: {cpu_seconds: 2, wall_seconds: 4, memory_mb: 256, max_processes: 16, max_file_bytes: 65536, max_output_bytes: 4096}

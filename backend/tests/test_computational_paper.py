@@ -36,7 +36,7 @@ def test_numerical_paper_through_approval_and_export(settings, tmp_path, monkeyp
                         "citations": [passage]}
             elif role.prompt == "codegen":
                 assert "7 by 6" in user and "42" not in user
-                body = {"expression": "7 * 6"}
+                body = {"program": "print('{\"answer\": %d}' % (7 * 6))"}
             else:
                 body = {"verdict": "pass", "reasons": []}
             return ProviderResult(json.dumps(body), role.model, 10, 10)

@@ -137,17 +137,43 @@ class LevelConfig(_Strict):
     description: str
 
 
+class WordsPerMark(_Strict):
+    min: PositiveFloat
+    max: PositiveFloat
+
+    @model_validator(mode="after")
+    def _ordered(self) -> WordsPerMark:
+        if self.min > self.max:
+            raise ValueError("words_per_mark.min must not exceed max")
+        return self
+
+
 class GenerationConfig(_Strict):
     question_types: dict[str, QuestionTypeConfig]
     bloom_levels: list[LevelConfig]
     difficulty_levels: list[LevelConfig]
     mcq_option_count: PositiveInt
-    max_revisions: int = Field(ge=0)
+    max_writer_rounds: PositiveInt  # drafts per slot run; structure failures and revise_question use them up
+    max_codegen_rounds: PositiveInt  # code gen replies per draft; unparseable replies and fix_verifier use them up
     reviewer_enabled: bool
     escalate_disputed_reviews: bool
     numeric_relative_tolerance: PositiveFloat
     duplicate_similarity: float = Field(gt=0, le=1)
     placeholder_patterns: list[str]
+    # None only in snapshots stored before this field existed (no length bound); the runtime file must set it
+    words_per_mark: WordsPerMark | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _stored_retry_limit(cls, data: Any) -> Any:
+        # Snapshots stored before the staged pipeline carry max_revisions (retries after the first draft) and
+        # allowed two code gen replies per draft. The runtime file must use the new keys (load_runtime_config).
+        if isinstance(data, dict) and "max_revisions" in data:
+            data = dict(data)
+            retries = data.pop("max_revisions")
+            data.setdefault("max_writer_rounds", 1 + retries)
+            data.setdefault("max_codegen_rounds", 2)
+        return data
 
 
 class ConcurrencyConfig(_Strict):
@@ -191,6 +217,15 @@ class ObservabilityConfig(_Strict):
     include_paper_text_in_logs: bool
 
 
+class VerifierConfig(_Strict):
+    cpu_seconds: int = Field(gt=0)
+    wall_seconds: int = Field(gt=0)
+    memory_mb: int = Field(gt=0)
+    max_processes: int = Field(gt=0)
+    max_file_bytes: int = Field(gt=0)
+    max_output_bytes: int = Field(gt=0)
+
+
 class RuntimeConfig(_Strict):
     version: str
     providers: dict[str, ProviderConfig]
@@ -206,6 +241,8 @@ class RuntimeConfig(_Strict):
     text_policy: TextPolicyConfig
     export: ExportConfig
     observability: ObservabilityConfig
+    # Optional so stored snapshots from before this section existed still load; the runtime file must have it.
+    verifier: VerifierConfig | None = None
 
     @model_validator(mode="after")
     def _references(self) -> RuntimeConfig:
@@ -328,6 +365,14 @@ def load_runtime_config(path: str | Path) -> ConfigSnapshot:
             prompts[key] = ref
     resolved["prompts"] = prompts
 
+    if resolved.get("verifier") is None:
+        missing.append("verifier: Field required")
+    generation = resolved.get("generation") or {}
+    for key in ("words_per_mark", "max_writer_rounds", "max_codegen_rounds"):
+        if generation.get(key) is None:
+            missing.append(f"generation.{key}: Field required")
+    if "max_revisions" in generation:
+        missing.append("generation.max_revisions was replaced by max_writer_rounds and max_codegen_rounds")
     if missing:
         raise ConfigurationError(missing)
     try:

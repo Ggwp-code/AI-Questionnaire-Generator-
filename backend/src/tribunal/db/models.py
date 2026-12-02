@@ -189,6 +189,25 @@ class Revision(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class PipelineStep(Base):
+    """One stage outcome of a slot's generation run: outcomes and feedback, never prompts."""
+
+    __tablename__ = "pipeline_steps"
+    id: Mapped[str] = _id()
+    slot_id: Mapped[str] = _fk("slots.id", index=True)
+    revision_id: Mapped[str | None] = _fk("revisions.id", nullable=True)
+    job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    stage: Mapped[str] = mapped_column(String(20))  # reader|writer|structure|codegen|verification|review|reasoner|output
+    attempt: Mapped[int]
+    outcome: Mapped[str] = mapped_column(String(30))
+    feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    prompt_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    input_tokens: Mapped[int] = mapped_column(default=0)
+    output_tokens: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = _created()
+
+
 class Job(Base):
     __tablename__ = "jobs"
     id: Mapped[str] = _id()

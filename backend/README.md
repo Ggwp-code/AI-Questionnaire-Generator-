@@ -103,6 +103,92 @@ checks whether the question, assumptions, units, answer and rubric follow from t
 A trace must reduce to a numeric calculation. Questions requiring arbitrary program execution or
 a nonnumeric result need faculty review. Faculty approval gates release of the answer key.
 
+Question pipeline
+-----------------
+
+Each slot runs these stages, and every outcome is stored as a pipeline step (stage, attempt,
+outcome, feedback, model, revision), listed by GET /api/papers/{pid}/slots/{n}/steps (subject
+members only, oldest first; steps with the same timestamp are ordered by id):
+  reader         reads the cited passages
+  writer         drafts the question; an unparseable draft is recorded as invalid
+  structure      mechanical checks (marks, parts, MCQ keys, citations); a failure goes back to the writer
+  codegen        writes a verifier program (computational) or extra checks (conceptual); it never sees
+                 the proposed answer, rubric or key
+  verification   runs the program, or the checks, and compares with the answer
+  review         the reviewer returns pass, revise_question, fix_verifier or faculty_review
+  reasoner       only when a disputed review is escalated (generation.escalate_disputed_reviews)
+  output         released: the revision that was verified and reviewed becomes the slot's draft
+
+Routing: revise_question goes to the writer, fix_verifier goes to code gen together with one fault
+category (crashed, timed_out, output_too_large, output_wrong_shape, solved_a_different_question,
+misread_a_given_value, wrong_method, precision_or_rounding or other). Limits, from the runtime
+configuration: generation.max_writer_rounds drafts per slot run (structure failures and
+revise_question use them up) and generation.max_codegen_rounds code gen replies per draft
+(unparseable replies and fix_verifier use them up). At a limit the slot ends needs_review with the
+reason. A slot ends drafted only after a passing verification and a pass review. If the verifier
+is unavailable (down, timed out, garbage), the slot ends needs_review without code gen retries.
+
+Verifier modes (VERIFIER_MODE):
+  service      POST /run to VERIFIER_URL with the bearer token VERIFIER_TOKEN; required on hosted profiles
+  subprocess   runs the same runner next to the worker, for development only
+VERIFIER_URL is required in service mode. The service itself, its flags and its token are described
+under "Verifier service" above; build and run it exactly as shown there (docker build -f
+deploy/verifier.Dockerfile, run with --network none and VERIFIER_TOKEN set).
+
+Verifier program contract: Python 3.12, standard library plus numpy and sympy, no input; the last
+line of stdout is one JSON object: {"answer": v}, {"parts": [v, ...]}, {"option_index": n,
+"answer": v} for a computational MCQ, or {"unsupported": true} when no program can solve it. Output
+is bounded by the verifier limits.
+The verifier extra (pip install -e "backend[dev,openai,s3,verifier]") installs sympy for the
+subprocess mode and for tests; the image installs its own pinned copy.
+
+Verifier service
+----------------
+
+Verifier programs run in a separate service built from deploy/verifier.Dockerfile: python:3.12-slim
+with pinned numpy and sympy, tini and two files (runner.py, service.py); no secrets. Build it from
+the repository root and run it with networking off, a read-only root, a size-capped /tmp, a memory
+cap and a restart policy:
+
+    docker build -f deploy/verifier.Dockerfile -t tribunal-verifier .
+    docker run --network none --read-only --memory 2g --tmpfs /tmp:rw,size=64m,mode=1777 \
+        --restart on-failure -e VERIFIER_TOKEN tribunal-verifier
+
+The memory cap bounds everything a run holds at once: RLIMIT_AS limits each process, but not System V
+shared memory a program has detached. On Cloudflare the container's instance size plays this role.
+
+The service (python -m tribunal.verifier.service, port 8080) has one route, POST /run, with body
+{"program": "...", "limits": {...}} (program at most 64 KB). It answers 200 with status, last_line
+and stderr_tail; 400 for a bad body; 401 without the bearer token VERIFIER_TOKEN; 404 otherwise. The
+service refuses to start without VERIFIER_TOKEN, since otherwise a program could queue further runs
+through loopback. It clamps every limit to its own maximums, VERIFIER_MAX_CPU_SECONDS,
+VERIFIER_MAX_WALL_SECONDS, VERIFIER_MAX_MEMORY_MB, VERIFIER_MAX_PROCESSES, VERIFIER_MAX_FILE_BYTES
+and VERIFIER_MAX_OUTPUT_BYTES, which default to the verifier section of config/runtime.example.yaml.
+
+The service starts as root only to run each program as the unprivileged sandbox user (no login
+shell, no home; HOME is the run directory under /tmp), so a program cannot read the service's
+environment, signal it or reach another run. It runs one program at a time: concurrent requests
+wait their turn, up to the caller's own timeout. After each run, before the run directory is
+removed, it kills every process of the sandbox user, then removes every System V IPC object and what
+that user left in /tmp and /dev/shm; tini reaps the killed processes. Programs cannot create POSIX
+message queues (RLIMIT_MSGQUEUE is 0).
+
+The kill is one kill(-1, SIGKILL) from a forked helper holding the sandbox uid as its effective uid.
+It signals every other process of that uid atomically, and forks with a pending SIGKILL fail, so an
+empty scan after a helper that exited 0 means no process of the uid remains. Anything less ends in a
+fail-closed exit (the container restarts), never in a clean result. The helper's real and saved uid
+are a separate unused uid (10002), so no sandbox process can signal or stop it. Any error during the
+cleanup, or a failed return to root after removing IPC objects, also exits the service, and the
+restart policy starts a fresh container.
+
+With --network none the service is reachable only inside the container's network namespace. The CI
+job verifier-image enters it with nsenter to run tests/verifier_isolation, which skip unless
+TRIBUNAL_VERIFIER_IMAGE_URL is set; the job fails if any of them is skipped. For development,
+VERIFIER_MODE=subprocess runs the same runner next to the worker, without the sandbox user.
+
+Job code takes verifier limits from AppContext.verifier, never from a stored paper snapshot's
+verifier section, which is None for snapshots taken before that section existed.
+
 Commands
 --------
 

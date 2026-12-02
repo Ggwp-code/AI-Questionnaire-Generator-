@@ -14,7 +14,17 @@ from sqlalchemy.orm import Session
 from tribunal.api.deps import DB, current_user, get_ctx, require_member
 from tribunal.api.routers.documents import page_url
 from tribunal.context import AppContext
-from tribunal.db.models import Document, Paper, PaperTemplate, Passage, Revision, Slot, Topic, User
+from tribunal.db.models import (
+    Document,
+    Paper,
+    PaperTemplate,
+    Passage,
+    PipelineStep,
+    Revision,
+    Slot,
+    Topic,
+    User,
+)
 from tribunal.db.types import utcnow
 from tribunal.errors import Conflict, NotFound, ValidationFailed
 from tribunal.export.render import build_export, render_pdf
@@ -175,6 +185,16 @@ def regenerate(pid: str, n: int, user: User = Depends(current_user), session: Se
     slot.status, slot.status_detail = "pending", None
     # the paper keeps the configuration it was created with
     return {"job_id": enqueue(session, "regenerate_slot", slot.id, paper.config_snapshot_id).id}
+
+
+@router.get("/papers/{pid}/slots/{n}/steps")
+def slot_steps(pid: str, n: int, user: User = Depends(current_user), session: Session = DB) -> list[dict]:
+    slot = _slot(session, load_paper(session, user, pid), n)
+    # creation order; steps created at the same instant fall back to id order
+    rows = session.scalars(select(PipelineStep).where(PipelineStep.slot_id == slot.id)
+                           .order_by(PipelineStep.created_at, PipelineStep.id)).all()
+    return [{"stage": r.stage, "attempt": r.attempt, "outcome": r.outcome, "feedback": r.feedback,
+             "revision_id": r.revision_id, "model": r.model, "created_at": r.created_at.isoformat()} for r in rows]
 
 
 @router.put("/papers/{pid}/slots/{n}")
