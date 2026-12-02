@@ -1,0 +1,45 @@
+import { useEffect, useState } from 'react';
+import { listPapers } from '../../services/tribunalApi';
+import type { ApiError } from '../../services/tribunalApi';
+import type { PaperSummary } from '../../services/tribunalTypes';
+import ErrorNotice from './ErrorNotice';
+import PaperBuilder from './PaperBuilder';
+import { formatHash } from './route';
+
+export default function PapersPage({ sid }: { sid: string }) {
+  const [papers, setPapers] = useState<PaperSummary[]>([]);
+  const [error, setError] = useState<ApiError | Error | null>(null);
+  const [building, setBuilding] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    listPapers(sid).then((p) => live && setPapers(p), (e) => live && setError(e));
+    return () => { live = false; };
+  }, [sid]);
+
+  return (
+    <section className="space-y-4">
+      <ErrorNotice error={error} />
+      <table className="w-full text-left text-sm text-ink">
+        <thead><tr><th className="py-2">Paper</th><th>Status</th><th>Created</th><th>Template</th></tr></thead>
+        <tbody>
+          {papers.map((p) => (
+            <tr key={p.id} className="border-t border-warm">
+              <td className="py-2"><a href={formatHash({ view: 'paper', pid: p.id })} className="text-accent hover:underline">{p.title}</a></td>
+              <td>{p.status}</td>
+              <td>{new Date(p.created_at).toLocaleString()}</td>
+              <td>{`${p.template.name}, version ${p.template.version}`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {papers.length === 0 && !error && <p className="text-ink/60">No papers yet.</p>}
+      {building ? (
+        <PaperBuilder sid={sid} onCreated={(pid) => { window.location.hash = formatHash({ view: 'paper', pid }); }} />
+      ) : (
+        <button type="button" onClick={() => setBuilding(true)}
+          className="rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover">New paper</button>
+      )}
+    </section>
+  );
+}

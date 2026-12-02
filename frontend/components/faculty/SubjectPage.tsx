@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ApiError, addMember } from '../../services/tribunalApi';
 import { formatHash, type Tab } from './route';
 import ErrorNotice from './ErrorNotice';
+import PapersPage from './PapersPage';
 import LibraryPage from './LibraryPage';
 import TopicsPage from './TopicsPage';
 
@@ -38,7 +39,7 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
           </a>
         ))}
       </nav>
-      {tab === 'library' ? <LibraryPage sid={sid} /> : tab === 'topics' ? <TopicsPage sid={sid} /> : <p className="text-ink/60">The {tab} page is not available yet.</p>}
+      {tab === 'library' ? <LibraryPage sid={sid} /> : tab === 'topics' ? <TopicsPage sid={sid} /> : <PapersPage sid={sid} />}
       <form onSubmit={add} className="flex flex-wrap items-end gap-3">
         <label className="text-sm text-ink">
           Colleague email
