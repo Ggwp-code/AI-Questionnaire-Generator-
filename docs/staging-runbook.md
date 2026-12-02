@@ -95,8 +95,9 @@ deployment value: because no hostname or account value is committed, set it the 
 | `VERIFIER_URL` | var | coming with the question pipeline; required in service mode |
 | `VERIFIER_TOKEN` | secret | coming with the question pipeline; required by the verifier service |
 
-The `VERIFIER_*` names are not yet in `CONTAINER_ENV_NAMES` in `deploy/worker/src/containers.ts`, so they do not reach
-containers until the question pipeline's hosted-verifier task adds them.
+The `VERIFIER_*` names are in `CONTAINER_ENV_NAMES` in `deploy/worker/src/containers.ts`, so they reach containers.
+Hosted profiles require `VERIFIER_MODE=service` and `VERIFIER_URL`, so containers refuse to start until a verifier
+service exists (the question pipeline's hosted-verifier task provides it).
 
 `TRIBUNAL_ENV_FILE` (an env file path) is for local use and is not set on the Worker.
 

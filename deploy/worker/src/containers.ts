@@ -26,6 +26,7 @@ export const CONTAINER_ENV_NAMES = [
   "OPENAI_API_KEY",
   "TRIBUNAL_WRITER_MODEL", "TRIBUNAL_REVIEWER_MODEL", "TRIBUNAL_REASONER_MODEL",
   "TRIBUNAL_OCR_LANGUAGE", "TRIBUNAL_WORKER_THREADS",
+  "VERIFIER_MODE", "VERIFIER_URL", "VERIFIER_TOKEN",
 ] as const;
 
 export function containerEnv(env: object, names: readonly string[]): Record<string, string> {
