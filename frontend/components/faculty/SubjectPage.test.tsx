@@ -5,14 +5,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../services/tribunalApi', async (orig) => ({
   ...(await orig<typeof import('../../services/tribunalApi')>()),
   addMember: vi.fn(),
+  listSubjects: vi.fn(),
 }));
-import { ApiError, addMember } from '../../services/tribunalApi';
+import { ApiError, addMember, listSubjects } from '../../services/tribunalApi';
 import SubjectPage from './SubjectPage';
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(listSubjects).mockResolvedValue([{ id: 's1', name: 'Physics 101', role: 'owner' }]);
+});
 afterEach(cleanup);
 
 describe('SubjectPage', () => {
+  it('names the subject in a heading', async () => {
+    render(<SubjectPage sid="s1" tab="topics" />);
+    expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('Physics 101');
+  });
   it('has the three tabs', () => {
     render(<SubjectPage sid="s1" tab="topics" />);
     for (const n of ['Library', 'Topics', 'Papers']) {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { listSlotSteps } from '../../services/tribunalApi';
 import type { ApiError } from '../../services/tribunalApi';
 import type { Step } from '../../services/tribunalTypes';
@@ -21,13 +21,16 @@ export default function StageHistory({ pid, n }: { pid: string; n: number }) {
   const [open, setOpen] = useState(false);
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [error, setError] = useState<ApiError | Error | null>(null);
+  const loading = useRef(false);
 
+  // Each expand fetches afresh, since the steps grow while a question is made; one request at a time.
   const toggle = () => {
     const next = !open;
     setOpen(next);
-    if (next && !steps) {
+    if (next && !loading.current) {
+      loading.current = true;
       setError(null);
-      listSlotSteps(pid, n).then(setSteps, setError);
+      listSlotSteps(pid, n).then(setSteps, setError).finally(() => { loading.current = false; });
     }
   };
 

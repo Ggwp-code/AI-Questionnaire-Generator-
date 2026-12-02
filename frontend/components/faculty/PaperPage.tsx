@@ -4,6 +4,8 @@ import type { ApiError, ExportPartName } from '../../services/tribunalApi';
 import type { Choice, Paper } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
 import { openPdf } from './openPdf';
+import { formatHash } from './route';
+import { seconds } from './seconds';
 import SlotCard from './SlotCard';
 import { usePolling } from './usePolling';
 
@@ -13,6 +15,7 @@ export default function PaperPage({ pid }: { pid: string }) {
   const [paper, setPaper] = useState<Paper | null>(null);
   const [types, setTypes] = useState<Choice[]>([]);
   const [error, setError] = useState<ApiError | Error | null>(null);
+  const [optionsError, setOptionsError] = useState<ApiError | Error | null>(null);
   const [exportError, setExportError] = useState<ApiError | Error | null>(null);
 
   const load = useCallback(
@@ -21,7 +24,7 @@ export default function PaperPage({ pid }: { pid: string }) {
   );
   useEffect(() => {
     load();
-    options().then((o) => setTypes(o.question_types), setError);
+    options().then((o) => setTypes(o.question_types), setOptionsError);
   }, [load]);
 
   const active = !!paper?.slots.some((s) => s.status === 'pending' || s.status === 'running');
@@ -29,7 +32,7 @@ export default function PaperPage({ pid }: { pid: string }) {
 
   const pdf = (part: ExportPartName) => {
     setExportError(null);
-    exportPdf(pid, part).then((b) => openPdf(b), setExportError);
+    openPdf(() => exportPdf(pid, part)).catch(setExportError);
   };
   const json = () => {
     setExportError(null);
@@ -44,17 +47,25 @@ export default function PaperPage({ pid }: { pid: string }) {
   };
 
   const t = paper?.timings;
+  const approved = paper?.slots.filter((s) => s.status === 'approved').length ?? 0;
   return (
     <section className="space-y-4">
       <ErrorNotice error={error} />
+      <ErrorNotice error={optionsError} />
       {paper && (
         <>
+          {paper.subject_id && (
+            <a href={formatHash({ view: 'subject', sid: paper.subject_id, tab: 'papers' })} className="text-sm text-accent hover:underline">
+              Papers for this subject
+            </a>
+          )}
           <header className="space-y-1">
             <h1 className="font-display text-2xl font-bold">{paper.title}</h1>
             <p className="text-sm text-ink/60">
               <span>{paper.status}</span>
-              {t?.first_question_seconds != null && <span className="ml-3">{`First question after ${t.first_question_seconds} s`}</span>}
-              {t?.total_seconds != null && <span className="ml-3">{`Total ${t.total_seconds} s`}</span>}
+              <span className="ml-3">{`${approved} of ${paper.slots.length} questions approved`}</span>
+              {t?.first_question_seconds != null && <span className="ml-3">{`First question after ${seconds(t.first_question_seconds)} s`}</span>}
+              {t?.total_seconds != null && <span className="ml-3">{`Total ${seconds(t.total_seconds)} s`}</span>}
             </p>
             {paper.error && <p className="text-sm text-red-800">{paper.error}</p>}
           </header>

@@ -71,4 +71,12 @@ describe('tribunal api client', () => {
     expect((init.body as FormData).get('languages')).toBe('eng,hin');
     expect(new Headers(init.headers).has('Content-Type')).toBe(false);
   });
+
+  it('turns a 2xx response that is not JSON into a bad_response ApiError', async () => {
+    fetchMock.mockResolvedValue(new Response('<html>proxy page</html>', { status: 200 }));
+    const err = await approveSlot('p1', 2, 'r9').catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.code).toBe('bad_response');
+    expect(err.message).toMatch(/not valid JSON/);
+  });
 });

@@ -198,23 +198,23 @@ describe('PaperPage', () => {
     vi.mocked(getPassage).mockResolvedValue({ id: 'ps1', document_id: 'd1', filename: 'f.pdf', page_number: 7, text: 'Passage body text', url: '/p' });
     const blob = new Blob(['x']);
     vi.mocked(fetchDocumentPdf).mockResolvedValue(blob);
-    const open = vi.fn();
+    const tab = { location: { href: '' }, close: vi.fn() };
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:u'), revokeObjectURL: vi.fn() }));
-    vi.stubGlobal('open', open);
+    vi.stubGlobal('open', vi.fn(() => tab));
     render(<PaperPage pid="p1" />);
     expect(await screen.findByText(/page 7/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'View passage' }));
     expect(await screen.findByText('Passage body text')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Open page' }));
     expect(fetchDocumentPdf).toHaveBeenCalledWith('d1');
-    await vi.waitFor(() => expect(open).toHaveBeenCalledWith('blob:u#page=7', '_blank'));
+    await vi.waitFor(() => expect(tab.location.href).toBe('blob:u#page=7'));
   });
 
   it('opens the paper PDF and answer key PDF', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
     vi.mocked(exportPdf).mockResolvedValue(new Blob(['x']));
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:u'), revokeObjectURL: vi.fn() }));
-    const open = vi.fn();
+    const open = vi.fn(() => ({ location: { href: '' }, close: vi.fn() }));
     vi.stubGlobal('open', open);
     render(<PaperPage pid="p1" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Paper (PDF)' }));
@@ -222,6 +222,63 @@ describe('PaperPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Answer key (PDF)' }));
     await vi.waitFor(() => expect(exportPdf).toHaveBeenCalledWith('p1', 'key'));
     await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows an error when the browser blocks the PDF tab', async () => {
+    vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
+    vi.stubGlobal('open', vi.fn(() => null));
+    render(<PaperPage pid="p1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Paper (PDF)' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/blocked/);
+    expect(exportPdf).not.toHaveBeenCalled();
+  });
+
+  it('keeps an options error visible across a successful poll', async () => {
+    vi.useFakeTimers();
+    vi.mocked(options).mockRejectedValue(new ApiError(500, 'x', 'Options down', ['detail']));
+    vi.mocked(getPaper).mockResolvedValue(paper([slot({ status: 'running', revision: null })]));
+    render(<PaperPage pid="p1" />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByText('Options down')).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+    expect(getPaper).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Options down')).toBeTruthy();
+  });
+
+  it('shows the approved count, rounds timings and links back to the subject', async () => {
+    vi.mocked(getPaper).mockResolvedValue(paper(
+      [slot({ status: 'approved' }), slot({ id: 's2', number: 2 })],
+      { subject_id: 'sub 1', timings: { first_question_seconds: 0.234, total_seconds: 12.06 } },
+    ));
+    render(<PaperPage pid="p1" />);
+    expect(await screen.findByText('1 of 2 questions approved')).toBeTruthy();
+    expect(screen.getByText('First question after 0.2 s')).toBeTruthy();
+    expect(screen.getByText('Total 12.1 s')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Papers for this subject' }).getAttribute('href')).toBe('#/subjects/sub%201/papers');
+  });
+
+  it('asks twice before regenerating an approved question', async () => {
+    vi.mocked(getPaper).mockResolvedValue(paper([slot({ status: 'approved' })]));
+    vi.mocked(regenerateSlot).mockResolvedValue({ job_id: 'j' });
+    render(<PaperPage pid="p1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
+    expect(regenerateSlot).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Discard approval and regenerate' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Discard approval and regenerate' }));
+    expect(regenerateSlot).toHaveBeenCalledWith('p1', 1);
+  });
+
+  it('disables Approve while the request runs', async () => {
+    vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
+    vi.mocked(approveSlot).mockReturnValue(new Promise(() => {}));
+    render(<PaperPage pid="p1" />);
+    const b = await screen.findByRole('button', { name: 'Approve' }) as HTMLButtonElement;
+    await userEvent.click(b);
+    expect(b.disabled).toBe(true);
+    await userEvent.click(b);
+    expect(approveSlot).toHaveBeenCalledTimes(1);
   });
 
   it('downloads the answer key JSON as a file', async () => {
@@ -241,6 +298,7 @@ describe('PaperPage', () => {
   it('lists every problem when the export is blocked', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
     vi.mocked(exportPdf).mockRejectedValue(new ApiError(409, 'export_blocked', 'Export blocked', ['question 1 is not approved', 'question 2 has a blank answer']));
+    vi.stubGlobal('open', vi.fn(() => ({ location: { href: '' }, close: vi.fn() })));
     render(<PaperPage pid="p1" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Paper (PDF)' }));
     expect(await screen.findByText('Export blocked')).toBeTruthy();

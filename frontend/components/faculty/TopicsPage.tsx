@@ -13,13 +13,14 @@ const field = 'mt-1 block rounded-lg border border-warm px-3 py-2';
 
 export default function TopicsPage({ sid }: { sid: string }) {
   const [topics, setTopics] = useState<Topic[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
   const [newTitle, setNewTitle] = useState('');
 
   useEffect(() => {
     let live = true;
-    listTopics(sid).then((t) => live && setTopics(t), (e) => live && setError(e));
+    listTopics(sid).then((t) => { if (live) { setTopics(t); setLoaded(true); } }, (e) => live && setError(e));
     return () => { live = false; };
   }, [sid]);
 
@@ -65,7 +66,8 @@ export default function TopicsPage({ sid }: { sid: string }) {
                   ) : t.title}
                 </td>
                 <td>{SOURCE[t.source] ?? t.source}</td>
-                <td>{t.page_start != null && t.page_end != null && `Pages ${t.page_start}-${t.page_end}`}</td>
+                <td>{t.page_start != null && t.page_end != null &&
+                  (t.page_start === t.page_end ? `Page ${t.page_start}` : `Pages ${t.page_start}-${t.page_end}`)}</td>
                 <td className="space-x-2 whitespace-nowrap py-2">
                   {editing?.id === t.id ? (
                     <>
@@ -76,7 +78,7 @@ export default function TopicsPage({ sid }: { sid: string }) {
                     <>
                       {t.document_id && t.page_start != null && (
                         <button type="button" className={button}
-                          onClick={() => act(async () => openPdf(await fetchDocumentPdf(t.document_id!), t.page_start!))}>
+                          onClick={() => act(() => openPdf(() => fetchDocumentPdf(t.document_id!), t.page_start!))}>
                           Open page
                         </button>
                       )}
@@ -88,7 +90,7 @@ export default function TopicsPage({ sid }: { sid: string }) {
             ))}
           </tbody>
         </table>
-        {topics.length === 0 && <p className="py-4 text-ink/60">No topics yet.</p>}
+        {loaded && topics.length === 0 && <p className="py-4 text-ink/60">No topics yet.</p>}
       </div>
       <form onSubmit={add} className="flex flex-wrap items-end gap-3">
         <label className="text-sm text-ink">

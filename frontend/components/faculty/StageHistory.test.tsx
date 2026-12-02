@@ -73,4 +73,19 @@ describe('StageHistory', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Slot not found');
     expect(screen.getByText('detail one')).toBeTruthy();
   });
+
+  it('refetches on each expand but never twice while one request is in flight', async () => {
+    let finish!: (v: Step[]) => void;
+    vi.mocked(listSlotSteps).mockReturnValueOnce(new Promise((r) => { finish = r; })).mockResolvedValue([]);
+    render(<StageHistory pid="p1" n={1} />);
+    await open();
+    await open();
+    await open();
+    expect(listSlotSteps).toHaveBeenCalledTimes(1);
+    finish([]);
+    expect(await screen.findByText('No stages recorded yet.')).toBeTruthy();
+    await open();
+    await open();
+    await vi.waitFor(() => expect(listSlotSteps).toHaveBeenCalledTimes(2));
+  });
 });

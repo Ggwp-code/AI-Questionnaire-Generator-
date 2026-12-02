@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ApiError, addMember } from '../../services/tribunalApi';
+import { useEffect, useState } from 'react';
+import { ApiError, addMember, listSubjects } from '../../services/tribunalApi';
 import { formatHash, type Tab } from './route';
 import ErrorNotice from './ErrorNotice';
 import PapersPage from './PapersPage';
@@ -11,7 +11,15 @@ const TABS: [Tab, string][] = [['library', 'Library'], ['topics', 'Topics'], ['p
 export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
   const [email, setEmail] = useState('');
   const [error, setError] = useState<ApiError | Error | null>(null);
+  const [nameError, setNameError] = useState<ApiError | Error | null>(null);
+  const [name, setName] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    listSubjects().then((l) => live && setName(l.find((s) => s.id === sid)?.name ?? null), (e) => live && setNameError(e));
+    return () => { live = false; };
+  }, [sid]);
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,6 +38,8 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
   return (
     <section className="space-y-6">
       <a href="#/subjects" className="text-sm text-accent hover:underline">All subjects</a>
+      <ErrorNotice error={nameError} />
+      {name && <h1 className="font-display text-2xl font-bold">{name}</h1>}
       <nav className="flex gap-2" aria-label="Subject sections">
         {TABS.map(([t, label]) => (
           <a key={t} href={formatHash({ view: 'subject', sid, tab: t })}

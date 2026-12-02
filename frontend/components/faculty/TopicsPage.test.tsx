@@ -43,13 +43,40 @@ describe('TopicsPage', () => {
     const blob = new Blob(['x']);
     vi.mocked(fetchDocumentPdf).mockResolvedValue(blob);
     const create = vi.fn(() => 'blob:u');
-    const open = vi.fn();
+    const tab = { location: { href: '' }, close: vi.fn() };
+    const open = vi.fn(() => tab);
     vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: vi.fn() });
     vi.stubGlobal('open', open);
     render(<TopicsPage sid="s1" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Open page' }));
-    await vi.waitFor(() => expect(open).toHaveBeenCalledWith('blob:u#page=3', '_blank'));
+    await vi.waitFor(() => expect(tab.location.href).toBe('blob:u#page=3'));
+    expect(open).toHaveBeenCalledWith('', '_blank');
     expect(fetchDocumentPdf).toHaveBeenCalledWith('d1');
+  });
+
+  it('shows an error when the browser blocks the new tab', async () => {
+    vi.mocked(listTopics).mockResolvedValue([topic({})]);
+    vi.stubGlobal('open', vi.fn(() => null));
+    render(<TopicsPage sid="s1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Open page' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/blocked/);
+  });
+
+  it('reads Page N for a one-page topic', async () => {
+    vi.mocked(listTopics).mockResolvedValue([topic({ page_start: 4, page_end: 4 })]);
+    render(<TopicsPage sid="s1" />);
+    expect(await screen.findByText('Page 4')).toBeTruthy();
+  });
+
+  it('says no topics only after a successful empty load', async () => {
+    vi.mocked(listTopics).mockRejectedValue(new ApiError(500, 'x', 'Boom', []));
+    render(<TopicsPage sid="s1" />);
+    expect(await screen.findByText('Boom')).toBeTruthy();
+    expect(screen.queryByText('No topics yet.')).toBeNull();
+    cleanup();
+    vi.mocked(listTopics).mockResolvedValue([]);
+    render(<TopicsPage sid="s1" />);
+    expect(await screen.findByText('No topics yet.')).toBeTruthy();
   });
 
   it('renames and shows the server response', async () => {

@@ -82,4 +82,25 @@ describe('TemplateForm', () => {
     expect(await screen.findByText('Invalid template')).toBeTruthy();
     expect(screen.getByText('section Part A: bad')).toBeTruthy();
   });
+
+  it('names the missing field instead of returning silently', async () => {
+    render(<TemplateForm onCreated={vi.fn()} />);
+    await screen.findByRole('option', { name: 'Type X' });
+    await userEvent.click(screen.getByRole('button', { name: 'Save template' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Template name is required.');
+    await userEvent.type(screen.getByLabelText('Template name'), 'Mid');
+    await userEvent.click(screen.getByRole('button', { name: 'Save template' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Section 1 needs a title.');
+    expect(createTemplate).not.toHaveBeenCalled();
+  });
+
+  it('disables Save template while the request runs', async () => {
+    vi.mocked(createTemplate).mockReturnValue(new Promise(() => {}));
+    render(<TemplateForm onCreated={vi.fn()} />);
+    await fill('1', '1');
+    const save = screen.getByRole('button', { name: 'Save template' }) as HTMLButtonElement;
+    await userEvent.click(save);
+    expect(save.disabled).toBe(true);
+    expect(createTemplate).toHaveBeenCalledTimes(1);
+  });
 });

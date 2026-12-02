@@ -8,7 +8,6 @@ export default defineConfig(({ mode }) => {
     return {
       server: {
         port: 3000,
-        host: '0.0.0.0',
         // Proxy API requests to backend during development
         proxy: {
           '/api': {
@@ -19,10 +18,9 @@ export default defineConfig(({ mode }) => {
         }
       },
       plugins: [react()],
-      test: { environment: 'jsdom' },
+      test: { environment: 'jsdom', testTimeout: 15000, setupFiles: ['./test-setup.ts'] },
       define: {
-        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
+        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY)
       },
       resolve: {
         alias: {

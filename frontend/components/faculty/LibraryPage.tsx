@@ -4,14 +4,19 @@ import type { ApiError } from '../../services/tribunalApi';
 import type { DocumentInfo } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
 import { openPdf } from './openPdf';
+import { seconds } from './seconds';
 import { usePolling } from './usePolling';
 
 const busy = (d: DocumentInfo) => d.status === 'queued' || d.status === 'processing';
+export const noUsablePages = (d: DocumentInfo) => !!d.page_count && d.excluded_pages.length >= d.page_count;
 const button = 'rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50';
 
 export default function LibraryPage({ sid }: { sid: string }) {
   const [docs, setDocs] = useState<DocumentInfo[]>([]);
-  const [error, setError] = useState<ApiError | Error | null>(null);
+  // A poll must not wipe a refused upload or Open, so list and action errors are kept apart.
+  const [listError, setListError] = useState<ApiError | Error | null>(null);
+  const [actionError, setActionError] = useState<ApiError | Error | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [fileKey, setFileKey] = useState(0); // remounting the input is how a file input is cleared
   const [languages, setLanguages] = useState('');
@@ -20,24 +25,25 @@ export default function LibraryPage({ sid }: { sid: string }) {
   const refresh = useCallback(async () => {
     try {
       setDocs(await listDocuments(sid));
-      setError(null);
+      setListError(null);
     } catch (err) {
-      setError(err as Error);
+      setListError(err as Error);
     }
   }, [sid]);
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
-    options().then((o) => setPlaceholder(o.default_ocr_languages.join(', '))).catch((err) => setError(err as Error));
+    options().then((o) => setPlaceholder(o.default_ocr_languages.join(', '))).catch((err) => setActionError(err as Error));
   }, []);
   usePolling(refresh, docs.some(busy));
 
   const act = async (run: () => Promise<unknown>) => {
+    setActionError(null);
     try {
       await run();
       await refresh();
     } catch (err) {
-      setError(err as Error);
+      setActionError(err as Error);
     }
   };
 
@@ -45,12 +51,13 @@ export default function LibraryPage({ sid }: { sid: string }) {
     e.preventDefault();
     if (!file) return;
     const langs = languages.split(',').map((l) => l.trim()).filter(Boolean);
+    setUploading(true);
     void act(async () => {
       await uploadDocument(sid, file, langs.length ? langs : undefined);
       setFile(null);
       setLanguages('');
       setFileKey((k) => k + 1);
-    });
+    }).finally(() => setUploading(false));
   };
 
   return (
@@ -66,9 +73,10 @@ export default function LibraryPage({ sid }: { sid: string }) {
           <input value={languages} placeholder={placeholder} onChange={(e) => setLanguages(e.target.value)}
             className="mt-1 block rounded-lg border border-warm px-3 py-2" />
         </label>
-        <button type="submit" disabled={!file} className={button}>Upload</button>
+        <button type="submit" disabled={!file || uploading} className={button}>Upload</button>
       </form>
-      <ErrorNotice error={error} />
+      <ErrorNotice error={actionError} />
+      <ErrorNotice error={listError} />
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm text-ink">
           <thead>
@@ -84,13 +92,14 @@ export default function LibraryPage({ sid }: { sid: string }) {
                 <td className="pr-4">{d.status}</td>
                 <td className="pr-4">{d.page_count ?? ''}</td>
                 <td className="pr-4 space-y-1">
-                  {d.searchable_seconds != null && <p>Searchable after {d.searchable_seconds} s</p>}
+                  {d.searchable_seconds != null && <p>Searchable after {seconds(d.searchable_seconds)} s</p>}
                   {d.error && <p className="text-red-800">{d.error}</p>}
+                  {noUsablePages(d) && <p>No usable pages: every page was kept out of evidence.</p>}
                   {d.excluded_pages.length > 0 && <p>Pages kept out of evidence: {d.excluded_pages.join(', ')}</p>}
                 </td>
                 <td className="space-x-2 whitespace-nowrap">
                   <button type="button" className={button}
-                    onClick={() => act(async () => openPdf(await fetchDocumentPdf(d.id)))}>Open</button>
+                    onClick={() => act(() => openPdf(() => fetchDocumentPdf(d.id)))}>Open</button>
                   <button type="button" className={button} disabled={busy(d)}
                     onClick={() => act(() => reprocessDocument(d.id))}>Reprocess</button>
                 </td>

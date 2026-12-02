@@ -40,11 +40,17 @@ export default function TemplateForm({ onCreated }: { onCreated: (t: Template) =
 
   const set = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const total = rows.reduce((a, r) => a + rowTotal(r), 0);
-  const invalid = rows.some(partsProblem) || !name.trim() || rows.some((r) => !r.title.trim());
+  const [busy, setBusy] = useState(false);
+  const [missing, setMissing] = useState<string | null>(null);
+  const invalid = rows.some(partsProblem);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!opts || invalid) return;
+    if (!opts || invalid || busy) return;
+    const emptyRow = rows.findIndex((r) => !r.title.trim());
+    const problem = !name.trim() ? 'Template name is required.' : emptyRow >= 0 ? `Section ${emptyRow + 1} needs a title.` : null;
+    setMissing(problem);
+    if (problem) return;
     const sections: TemplateSection[] = rows.map((r) => ({
       title: r.title.trim(),
       question_type: r.question_type || opts.question_types[0]?.key,
@@ -55,11 +61,14 @@ export default function TemplateForm({ onCreated }: { onCreated: (t: Template) =
       answer_any: r.answer_any ? Number(r.answer_any) : null,
       parts: r.split ? partList(r) : null,
     }));
+    setBusy(true);
     try {
       onCreated(await createTemplate(name.trim(), { sections, total_marks: total }));
       setError(null);
     } catch (err) {
       setError(err as Error);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -75,6 +84,7 @@ export default function TemplateForm({ onCreated }: { onCreated: (t: Template) =
   return (
     <form onSubmit={submit} className="space-y-4 rounded-xl border border-warm p-4">
       <ErrorNotice error={error} />
+      {missing && <p role="alert" className="text-sm text-red-800">{missing}</p>}
       <label className="block text-sm text-ink">
         Template name
         <input value={name} onChange={(e) => setName(e.target.value)} className={field} />
@@ -125,7 +135,7 @@ export default function TemplateForm({ onCreated }: { onCreated: (t: Template) =
       <p className="text-sm font-medium text-ink">Total marks: {total}</p>
       <div className="flex gap-2">
         <button type="button" className={button} onClick={() => setRows((rs) => [...rs, blank()])}>Add section</button>
-        <button type="submit" className={button} disabled={!opts}>Save template</button>
+        <button type="submit" className={button} disabled={!opts || busy}>Save template</button>
       </div>
     </form>
   );

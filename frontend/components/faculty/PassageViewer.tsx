@@ -17,7 +17,7 @@ export default function PassageViewer({ citation }: { citation: Citation }) {
   };
   const open = () => {
     setError(null);
-    fetchDocumentPdf(citation.document_id).then((b) => openPdf(b, citation.page_number), setError);
+    openPdf(() => fetchDocumentPdf(citation.document_id), citation.page_number).catch(setError);
   };
 
   return (

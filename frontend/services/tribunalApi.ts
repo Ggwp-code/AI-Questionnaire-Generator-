@@ -65,7 +65,12 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
 }
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
-  return (await request(path, init)).json() as Promise<T>;
+  const res = await request(path, init);
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new ApiError(res.status, 'bad_response', 'The server sent a response that is not valid JSON');
+  }
 }
 
 function send<T>(method: string, path: string, body?: unknown): Promise<T> {

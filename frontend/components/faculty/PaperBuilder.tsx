@@ -3,6 +3,7 @@ import { createPaper, listDocuments, listTemplates, listTopics } from '../../ser
 import type { ApiError } from '../../services/tribunalApi';
 import type { DocumentInfo, Template, Topic } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
+import { noUsablePages } from './LibraryPage';
 import TemplateForm from './TemplateForm';
 
 const field = 'mt-1 block rounded-lg border border-warm px-3 py-2';
@@ -24,7 +25,7 @@ export default function PaperBuilder({ sid, onCreated }: { sid: string; onCreate
     let live = true;
     Promise.all([listTemplates(), listTopics(sid), listDocuments(sid)]).then(([tp, tc, docs]) => {
       if (!live) return;
-      const ready = docs.filter((d) => d.status === 'ready');
+      const ready = docs.filter((d) => d.status === 'ready' && !noUsablePages(d));
       setTemplates(tp);
       setTemplateId((cur) => cur || tp[0]?.id || '');
       setTopics(tc);

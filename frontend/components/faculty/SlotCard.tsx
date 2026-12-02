@@ -34,6 +34,8 @@ export default function SlotCard({ paper, slot, onChanged, types = [] }: {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const rev = slot.revision;
   const content: RevisionContent | undefined = rev?.content;
   const shown = SHOWN.includes(slot.status) && !!rev;
@@ -44,7 +46,8 @@ export default function SlotCard({ paper, slot, onChanged, types = [] }: {
 
   const run = (p: Promise<unknown>, staleOn409 = false) => {
     setError(null);
-    p.then(() => { setNote(null); onChanged(); }, (e) => {
+    setWorking(true);
+    p.finally(() => setWorking(false)).then(() => { setNote(null); onChanged(); }, (e) => {
       if (staleOn409 && e instanceof ApiError && e.status === 409) {
         setNote('This question changed since you opened it. The current version is shown below.');
         onChanged();
@@ -93,10 +96,19 @@ export default function SlotCard({ paper, slot, onChanged, types = [] }: {
       <StageHistory pid={paper.id} n={slot.number} />
       <div className="flex gap-2">
         {shown && !editing && <button type="button" className={btn} onClick={() => setEditing(true)}>Edit</button>}
-        <button type="button" className={btn} disabled={busy} onClick={() => run(regenerateSlot(paper.id, slot.number))}>Regenerate</button>
+        {confirming ? (
+          <>
+            <button type="button" className={btn} disabled={working}
+              onClick={() => { setConfirming(false); run(regenerateSlot(paper.id, slot.number)); }}>Discard approval and regenerate</button>
+            <button type="button" className={btn} onClick={() => setConfirming(false)}>Cancel</button>
+          </>
+        ) : (
+          <button type="button" className={btn} disabled={busy || working}
+            onClick={() => (slot.status === 'approved' ? setConfirming(true) : run(regenerateSlot(paper.id, slot.number)))}>Regenerate</button>
+        )}
         {rev && (slot.status === 'drafted' || slot.status === 'needs_review') && (
-          <button type="button" className="rounded-full bg-accent px-4 py-1 text-sm font-medium text-white hover:bg-accent-hover"
-            onClick={() => run(approveSlot(paper.id, slot.number, rev.id), true)}>Approve</button>
+          <button type="button" className="rounded-full bg-accent px-4 py-1 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            disabled={working} onClick={() => run(approveSlot(paper.id, slot.number, rev.id), true)}>Approve</button>
         )}
       </div>
     </article>

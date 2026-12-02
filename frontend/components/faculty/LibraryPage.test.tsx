@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentInfo } from '../../services/tribunalTypes';
@@ -72,17 +72,68 @@ describe('LibraryPage', () => {
     vi.mocked(fetchDocumentPdf).mockResolvedValue(blob);
     const create = vi.fn(() => 'blob:u');
     const revoke = vi.fn();
-    const open = vi.fn();
+    const tab = { location: { href: '' }, close: vi.fn() };
+    const open = vi.fn(() => tab);
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }));
     vi.stubGlobal('open', open);
     render(<LibraryPage sid="s1" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
     expect(fetchDocumentPdf).toHaveBeenCalledWith('d1');
     expect(create).toHaveBeenCalledWith(blob);
-    expect(open).toHaveBeenCalledWith('blob:u#page=1', '_blank');
+    expect(open).toHaveBeenCalledWith('', '_blank');
+    expect(tab.location.href).toBe('blob:u#page=1');
     expect(revoke).not.toHaveBeenCalled();
     await act(() => vi.advanceTimersByTimeAsync(70000));
     expect(revoke).toHaveBeenCalledWith('blob:u');
+  });
+
+  it('shows an error when the browser blocks the new tab', async () => {
+    vi.mocked(listDocuments).mockResolvedValue([doc({})]);
+    vi.stubGlobal('open', vi.fn(() => null));
+    render(<LibraryPage sid="s1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/blocked/);
+    expect(fetchDocumentPdf).not.toHaveBeenCalled();
+  });
+
+  it('keeps an action error visible across a successful poll', async () => {
+    vi.useFakeTimers();
+    vi.mocked(listDocuments).mockResolvedValue([doc({ status: 'processing' }), doc({ id: 'b', filename: 'b.pdf' })]);
+    vi.mocked(reprocessDocument).mockRejectedValue(new ApiError(409, 'busy', 'Already queued', ['try later']));
+    render(<LibraryPage sid="s1" />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reprocess' })[1]);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByText('Already queued')).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+    expect(listDocuments).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Already queued')).toBeTruthy();
+    expect(screen.getByText('try later')).toBeTruthy();
+  });
+
+  it('says when every page was kept out of evidence', async () => {
+    vi.mocked(listDocuments).mockResolvedValue([doc({ page_count: 2, excluded_pages: [1, 2] })]);
+    render(<LibraryPage sid="s1" />);
+    expect(await screen.findByText('No usable pages: every page was kept out of evidence.')).toBeTruthy();
+  });
+
+  it('rounds the searchable time to one decimal', async () => {
+    vi.mocked(listDocuments).mockResolvedValue([doc({ searchable_seconds: 0.23456 })]);
+    render(<LibraryPage sid="s1" />);
+    expect(await screen.findByText('Searchable after 0.2 s')).toBeTruthy();
+  });
+
+  it('disables Upload while the request runs', async () => {
+    vi.mocked(listDocuments).mockResolvedValue([]);
+    let finish!: () => void;
+    vi.mocked(uploadDocument).mockReturnValue(new Promise((r) => { finish = () => r({ document: doc({}), job_id: 'j' }); }));
+    render(<LibraryPage sid="s1" />);
+    await userEvent.upload(await screen.findByLabelText('PDF file'), new File(['x'], 'n.pdf', { type: 'application/pdf' }));
+    const up = screen.getByRole('button', { name: 'Upload' }) as HTMLButtonElement;
+    await userEvent.click(up);
+    expect(up.disabled).toBe(true);
+    finish();
+    await vi.waitFor(() => expect(uploadDocument).toHaveBeenCalledTimes(1));
   });
 
   it('uploads with optional languages, placeholder from options', async () => {
