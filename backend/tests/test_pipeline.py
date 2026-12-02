@@ -497,3 +497,23 @@ def test_long_program_output_is_clipped_in_prompts_and_records(pipeline):
     assert long not in verification["run"]["last_line"] and long not in verification["detail"]
     assert slot.status == "needs_review" and long not in slot.status_detail
     assert all(long not in (st.feedback or "") for st in steps(ctx, slot.id))
+
+
+NESTED = '{"program": ' + "[" * 1500 + "]" * 1500 + "}"  # valid JSON that clean_value cannot walk
+
+
+@pytest.mark.parametrize("role", ["writer", "codegen", "reviewer"])
+def test_deeply_nested_model_reply_is_invalid_not_an_exception(pipeline, role):
+    ctx, pid, fake = pipeline()
+    fake.codegen, fake.reviewer = script(program(solved("numerical"))), script(review("pass"))
+    setattr(fake, role, script(NESTED))
+    (slot,) = slots(ctx, pid)
+    with ctx.session_factory.begin() as s:
+        s.get(Slot, slot.id).status = "needs_review"
+        jid = enqueue(s, "regenerate_slot", slot.id, ctx.snapshot.snapshot_id).id
+    assert run_once(ctx)
+    with ctx.session_factory() as s:
+        job = s.get(Job, jid)
+        assert (job.status, job.attempts) == ("done", 1)
+    # a writer that never gives a valid draft ends the slot failed, as any other invalid writer reply does
+    assert slots(ctx, pid)[0].status == ("failed" if role == "writer" else "needs_review")

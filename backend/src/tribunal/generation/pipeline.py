@@ -25,8 +25,8 @@ from tribunal.generation.draft import (
     Draft,
     DraftInvalid,
     Review,
+    clean_reply,
     parse_draft,
-    parse_json_object,
     parse_review,
 )
 from tribunal.generation.prompts import draft_block, passages_block, render, slot_block
@@ -85,7 +85,7 @@ def _join(*parts: str) -> str:
 
 
 def _codegen_reply(text: str, computational: bool, policy: TextPolicy) -> dict:
-    data, _ = policy.clean_value(parse_json_object(text))
+    data = clean_reply(text, policy)
     if computational:
         program = data.get("program")
         if (set(data) == {"unsupported"} and data["unsupported"] is True) or (

@@ -106,8 +106,17 @@ def parse_json_object(text: str) -> dict:
     return data
 
 
+def clean_reply(text: str, policy: TextPolicy) -> dict:
+    """A model reply as a cleaned JSON object; nesting too deep to walk counts as invalid JSON."""
+    try:
+        data, _ = policy.clean_value(parse_json_object(text))
+    except RecursionError:
+        raise DraftInvalid(["model output is not valid JSON"]) from None
+    return data
+
+
 def _parse[T: BaseModel](text: str, policy: TextPolicy, model: type[T]) -> T:
-    data, _ = policy.clean_value(parse_json_object(text))
+    data = clean_reply(text, policy)
     try:
         return model.model_validate(data)
     except ValidationError as exc:
