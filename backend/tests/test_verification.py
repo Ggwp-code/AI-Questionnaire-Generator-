@@ -2,8 +2,14 @@ import json
 
 import pytest
 
-from tribunal.generation.draft import Draft
-from tribunal.generation.verification import verify_solution
+from tribunal.generation.draft import Draft, DraftPart
+from tribunal.generation.verification import (
+    VerifierOutputInvalid,
+    compare,
+    parse_verifier_output,
+    verify_solution,
+)
+from tribunal.verifier.runner import RunResult
 
 
 def check(expression, answer="4", *, kind="numerical", tolerance=0.01, **kwargs):
@@ -74,3 +80,75 @@ def test_mcq_agreement():
 ])
 def test_verifier_response(reply, status):
     assert verify_solution(reply, Draft(question="Q", answer="4"), "numeric", 0.01)[0] == status
+
+
+def run(line, status="ok"):
+    return RunResult(status=status, last_line=line, stderr_tail="")
+
+
+def verdict(output, kind="numerical", tolerance=0.01, **draft):
+    draft.setdefault("answer", "4")
+    return compare(output, Draft(question="Q", **draft), kind, tolerance)
+
+
+def test_numeric_tolerance():
+    assert verdict({"answer": 4.02}).status == "pass"
+    assert verdict({"answer": 4.5}).status == "mismatch"
+    assert verdict({"answer": 4}, answer="four").status == "mismatch"
+
+
+def test_string_results_ignore_whitespace():
+    assert verdict({"answer": "a  b\n c"}, "trace", answer="a b c").status == "pass"
+    assert verdict({"answer": "a b"}, "regex", answer="a c").status == "mismatch"
+
+
+OPTIONS = ["1", "2", "3", "4"]
+
+
+@pytest.mark.parametrize(("computed", "options", "key", "status"), [
+    ("2", OPTIONS, 1, "pass"),
+    ("9", OPTIONS, 1, "mismatch"),
+    ("2", ["2", "2.0", "3", "4"], 0, "mismatch"),
+    ("2", OPTIONS, 2, "mismatch"),
+])
+def test_computational_mcq(computed, options, key, status):
+    out = {"option_index": 1, "answer": computed}
+    d = verdict(out, "computational_mcq", answer=options[key], options=options, correct_option=key)
+    assert d.status == status
+
+
+def test_parts_name_the_mismatch():
+    parts = [DraftPart(label="a", question="q", answer="1"), DraftPart(label="b", question="q", answer="2")]
+    d = verdict({"parts": [1, 3]}, parts=parts)
+    assert d.status == "mismatch" and "part b" in d.detail and d.per_part == ["pass", d.per_part[1]]
+    assert verdict({"parts": [1, 2]}, parts=parts).status == "pass"
+
+
+def test_computational_mcq_parts():
+    part = DraftPart(label="a", question="q", answer="2", options=OPTIONS, correct_option=1)
+    out = {"parts": [{"option_index": 1, "answer": 2}]}
+    assert verdict(out, "computational_mcq", parts=[part]).status == "pass"
+
+
+def test_unsupported():
+    assert verdict({"unsupported": True}).status == "unsupported"
+
+
+def test_parse_accepts_shapes():
+    for line in ['{"answer": 1}', '{"parts": [1, "x", {"option_index": 0, "answer": 2}]}',
+                 '{"option_index": 0, "answer": "1"}', '{"unsupported": true}']:
+        assert parse_verifier_output(run(line))
+
+
+@pytest.mark.parametrize("line", [
+    "nope", "[1]", '{"answer": 1, "x": 2}', '{"answer": [1]}', '{"answer": true}', '{"parts": 1}',
+    '{"parts": [[1]]}', '{"unsupported": false}', '{"option_index": "0", "answer": 1}', None,
+])
+def test_parse_rejects(line):
+    with pytest.raises(VerifierOutputInvalid):
+        parse_verifier_output(run(line))
+
+
+def test_parse_rejects_failed_run():
+    with pytest.raises(VerifierOutputInvalid):
+        parse_verifier_output(run('{"answer": 1}', status="timeout"))
