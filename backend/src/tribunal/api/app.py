@@ -32,6 +32,7 @@ def create_app(ctx: AppContext) -> FastAPI:
 
     for module in (subjects, documents, papers):
         app.include_router(module.router)
-    if ctx.settings.internal_dispatch_token is not None:
+    token = ctx.settings.internal_dispatch_token
+    if token is not None and token.get_secret_value():
         app.include_router(internal.router)
     return app

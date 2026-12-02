@@ -14,12 +14,12 @@ from tribunal.jobs import worker
 from tribunal.jobs.queue import claim_next, enqueue, finish_job
 from tribunal.jobs.worker import run_until_idle
 
-AUTH = {"Authorization": "Bearer dispatch-secret"}
+AUTH = {"Authorization": "Bearer dispatch-secret-0123456789abcdefghij"}
 
 
 @pytest.fixture
 def token_env(test_env, monkeypatch):  # after test_env, which clears the environment
-    monkeypatch.setenv("INTERNAL_DISPATCH_TOKEN", "dispatch-secret")
+    monkeypatch.setenv("INTERNAL_DISPATCH_TOKEN", "dispatch-secret-0123456789abcdefghij")
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def _drain(client, kinds=("ingest", "generate_paper"), headers=AUTH, max_seconds
     return client.post("/internal/drain", json={"kinds": list(kinds), "max_seconds": max_seconds}, headers=headers)
 
 
-@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"Authorization": "dispatch-secret"}])
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"Authorization": "dispatch-secret-0123456789abcdefghij"}])
 def test_drain_requires_token(client, ctx, monkeypatch, headers):
     ran = []
     _stub(monkeypatch, ran)
@@ -120,3 +120,34 @@ def test_drain_respects_max_seconds(ctx, monkeypatch):
     processed = run_until_idle(ctx, ["ingest"], 0.5)
     assert processed == len(ran) and 1 <= processed < 5
     assert list(_statuses(ctx).values()).count("queued") == 5 - processed
+
+
+def test_empty_token_does_not_mount_internal_router(test_env, ctx, monkeypatch):
+    monkeypatch.setenv("INTERNAL_DISPATCH_TOKEN", "")
+    from tribunal.settings import load_settings
+
+    ctx.settings = load_settings()
+    response = _drain(TestClient(create_app(ctx)), headers={"Authorization": "Bearer "})
+    assert response.status_code == 404
+
+
+def test_overlapping_ingest_drains_do_not_run_in_parallel(client, ctx, monkeypatch):
+    started, release, ran = threading.Event(), threading.Event(), []
+
+    def handler(_ctx, job):
+        ran.append(job.target_id)
+        started.set()
+        assert release.wait(timeout=10)
+
+    monkeypatch.setattr(worker, "HANDLERS", {"ingest": handler, "generate_paper": handler})
+    _enqueue(ctx, "ingest", "a", "b")
+    first = []
+    thread = threading.Thread(target=lambda: first.append(_drain(client, kinds=["ingest"])))
+    thread.start()
+    assert started.wait(timeout=5)
+    second = _drain(client, kinds=["ingest"])  # while the first runs a job
+    assert second.status_code == 200 and second.json() == {"processed": 0}
+    release.set()
+    thread.join(timeout=10)
+    assert first[0].json() == {"processed": 2}
+    assert sorted(ran) == ["a", "b"] and set(_statuses(ctx).values()) == {"done"}

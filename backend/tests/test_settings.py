@@ -62,3 +62,10 @@ def test_host_default_by_profile(test_env, monkeypatch):
 def test_database_password_is_a_secret(test_env, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:dbpassword123@h/db")
     assert "dbpassword123" in load_settings().secret_values()
+
+
+def test_short_dispatch_token(test_env, monkeypatch):
+    monkeypatch.setenv("INTERNAL_DISPATCH_TOKEN", "short")
+    assert "INTERNAL_DISPATCH_TOKEN must be at least 32 characters" in problems_of()
+    monkeypatch.setenv("INTERNAL_DISPATCH_TOKEN", "")
+    assert load_settings().internal_dispatch_token.get_secret_value() == ""

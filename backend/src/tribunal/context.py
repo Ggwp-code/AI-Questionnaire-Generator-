@@ -95,6 +95,20 @@ def _at_head(engine) -> bool:
         return set(MigrationContext.configure(conn).get_current_heads()) == heads
 
 
+def _schema_problem(engine) -> str | None:
+    if _at_head(engine):
+        return None
+    cfg = Config()
+    cfg.set_main_option("script_location", "tribunal:migrations")
+    known = {rev.revision for rev in ScriptDirectory.from_config(cfg).walk_revisions()}
+    with engine.connect() as conn:
+        current = set(MigrationContext.configure(conn).get_current_heads())
+    if current - known:
+        return ("the database was migrated by a newer version than this one: deploy that version "
+                "or restore the snapshot taken before the migration")
+    return "database is not migrated: run tribunal db-upgrade"
+
+
 def build_context(
     settings: Settings,
     *,
@@ -112,8 +126,9 @@ def build_context(
         upgrade(settings.database_url)
     engine = make_engine(settings.database_url, pool_size=settings.db_pool_size, max_overflow=settings.db_max_overflow)
     factory = make_session_factory(engine)
-    if not migrate and not _at_head(engine):
-        raise ConfigurationError(["database is not migrated: run tribunal db-upgrade"])
+    problem = None if migrate else _schema_problem(engine)
+    if problem:
+        raise ConfigurationError([problem])
     with factory.begin() as session:
         if session.get(ConfigSnapshotRow, snapshot.snapshot_id) is None:
             session.add(ConfigSnapshotRow(id=snapshot.snapshot_id, content=snapshot.as_json()))

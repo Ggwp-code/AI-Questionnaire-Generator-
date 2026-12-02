@@ -9,7 +9,10 @@ RUN apt-get update \
         $(for l in $TESSERACT_LANGS; do echo "tesseract-ocr-$l"; done) \
     && rm -rf /var/lib/apt/lists/*
 
-COPY backend /src/backend
+# Only what the install and the runtime read; tests and stray local files stay out of the image.
+COPY backend/pyproject.toml backend/README.md /src/backend/
+COPY backend/src /src/backend/src
+COPY backend/config /src/backend/config
 RUN pip install --no-cache-dir "/src/backend[s3,postgres]" \
     && mkdir -p /app \
     && cp -r /src/backend/config /app/config \

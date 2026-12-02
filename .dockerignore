@@ -12,3 +12,5 @@ backend/**/*.sqlite3
 backend/**/data
 backend/**/chroma_db
 backend/**/.env
+backend/**/.env*
+backend/**/*.env

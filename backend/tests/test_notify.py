@@ -24,7 +24,7 @@ BASE = "https://api.cloudflare.com/client/v4/accounts/acct1/queues"
 @pytest.fixture
 def cf_env(test_env, monkeypatch):
     for k, v in {"JOB_NOTIFY": "cloudflare_queue", "CF_ACCOUNT_ID": "acct1", "CF_API_TOKEN": TOKEN,
-                 "CF_QUEUE_INGESTION_ID": "qing", "CF_QUEUE_GENERATION_ID": "qgen", "INTERNAL_DISPATCH_TOKEN": "dispatch-secret"}.items():
+                 "CF_QUEUE_INGESTION_ID": "qing", "CF_QUEUE_GENERATION_ID": "qgen", "INTERNAL_DISPATCH_TOKEN": "dispatch-secret-0123456789abcdefghij"}.items():
         monkeypatch.setenv(k, v)
     reset_settings_cache()
 

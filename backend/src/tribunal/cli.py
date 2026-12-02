@@ -68,7 +68,8 @@ def _serve() -> int:
         for problem in exc.problems:
             print(f"- {problem}", file=sys.stderr)
         return 2
-    uvicorn.run(create_app(ctx), host=settings.host, port=settings.port)
+    uvicorn.run(create_app(ctx), host=settings.host, port=settings.port,
+                log_config=None)  # keep uvicorn logs on the redacting handler
     return 0
 
 

@@ -164,6 +164,10 @@ def consistency_problems(s: Settings) -> list[str]:
     if len(s.signing_secret.get_secret_value()) < 32:
         problems.append("SIGNING_SECRET must be at least 32 characters")
 
+    token = s.internal_dispatch_token
+    if token is not None and token.get_secret_value() and len(token.get_secret_value()) < 32:
+        problems.append("INTERNAL_DISPATCH_TOKEN must be at least 32 characters")
+
     if s.auth_mode == "oidc":
         for name in ("oidc_issuer", "oidc_audience", "oidc_jwks_url"):
             if not getattr(s, name):

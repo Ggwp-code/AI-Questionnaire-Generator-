@@ -50,3 +50,12 @@ def test_serve_refuses_unmigrated_database(test_env, capsys):
     for command in ("serve", "worker"):
         assert main([command]) == 2
         assert "database is not migrated: run tribunal db-upgrade" in capsys.readouterr().err
+
+
+def test_serve_leaves_logging_to_the_app(ctx, monkeypatch):
+    import uvicorn
+
+    calls = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: calls.append(kw))
+    assert main(["serve"]) == 0
+    assert calls[0]["log_config"] is None
