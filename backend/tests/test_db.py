@@ -107,7 +107,14 @@ def exported(monkeypatch):
     monkeypatch.setenv("LOG_LEVEL", "DEBUG")
 
 
-def test_env_does_not_leak(exported, settings, snapshot):
+@pytest.fixture
+def env_after_export(exported, request):
+    # Requesting settings and snapshot from here guarantees the export happens before test_env runs.
+    return request.getfixturevalue("settings"), request.getfixturevalue("snapshot")
+
+
+def test_env_does_not_leak(env_after_export):
+    settings, snapshot = env_after_export
     assert settings.pdf_font_regular is None
     assert settings.log_level == "INFO"
     assert "TRIBUNAL_WRITER_MODEL" not in os.environ
