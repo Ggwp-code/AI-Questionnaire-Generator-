@@ -106,6 +106,7 @@ def _ingest(ctx, snapshot, document_id, storage_key, languages, subject_id, xv, 
         for n in mixed:
             texts[n], methods[n] = texts[n] + "\n" + ocr_text.get(n, ""), "native+ocr"
 
+    texts = {n: t.replace("\x00", "") for n, t in texts.items()}  # PostgreSQL text and JSONB reject NUL
     flagged_on = {"formula": set(ing.flag_formulas_on), "table": set(ing.flag_tables_on)}
     excluded = sorted(n for n in texts if ing.flagged_page_policy == "exclude" and any(
         flagged_on[kind] & set(methods[n].split("+")) for kind in page_flags(texts[n], languages)))

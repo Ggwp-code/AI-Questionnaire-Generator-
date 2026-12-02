@@ -18,7 +18,7 @@ AUTH = {"Authorization": "Bearer dispatch-secret"}
 
 
 @pytest.fixture
-def token_env(monkeypatch):
+def token_env(test_env, monkeypatch):  # after test_env, which clears the environment
     monkeypatch.setenv("INTERNAL_DISPATCH_TOKEN", "dispatch-secret")
 
 

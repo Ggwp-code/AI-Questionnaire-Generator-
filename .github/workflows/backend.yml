@@ -19,6 +19,30 @@ jobs:
       - run: cd backend && pytest
       - run: tribunal scan-text --config backend/config/runtime.example.yaml backend docs deploy
 
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TRIBUNAL_TEST_POSTGRES_URL: postgresql+psycopg://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e "backend[dev,openai,s3,postgres]"
+      - run: cd backend && pytest
+
   worker:
     runs-on: ubuntu-latest
     defaults:

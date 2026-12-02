@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import os
 from datetime import UTC
 
 import numpy as np
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
 from tribunal.cli import main
@@ -96,3 +98,32 @@ def test_defaults(tmp_path):
 def test_cli_db_upgrade(test_env, capsys):
     assert main(["db-upgrade"]) == 0
     assert "database at head" in capsys.readouterr().out
+
+
+@pytest.fixture
+def exported(monkeypatch):
+    monkeypatch.setenv("TRIBUNAL_WRITER_MODEL", "leaked-model")
+    monkeypatch.setenv("PDF_FONT_REGULAR", "/leaked/font.ttf")
+    monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+
+
+def test_env_does_not_leak(exported, settings, snapshot):
+    assert settings.pdf_font_regular is None
+    assert settings.log_level == "INFO"
+    assert "TRIBUNAL_WRITER_MODEL" not in os.environ
+    assert "leaked-model" not in str(snapshot.as_json())
+
+
+def test_postgres_target_in_use(settings):
+    if not os.environ.get("TRIBUNAL_TEST_POSTGRES_URL"):
+        pytest.skip("TRIBUNAL_TEST_POSTGRES_URL is not set")
+    from sqlalchemy import text
+
+    from tribunal.context import _at_head
+
+    assert make_url(settings.database_url).get_backend_name() == "postgresql"
+    upgrade(settings.database_url)
+    engine = make_engine(settings.database_url)
+    assert _at_head(engine)
+    with engine.connect() as conn:
+        assert "vector" in set(conn.execute(text("SELECT extname FROM pg_extension")).scalars())

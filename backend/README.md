@@ -44,6 +44,11 @@ Also required, by profile:
 A paper keeps the configuration it was created with: regenerating, editing and exporting it use that
 configuration, and only new papers use the current one.
 
+Tests run on SQLite by default. To run them on PostgreSQL, start pgvector/pgvector:pg16 and set
+TRIBUNAL_TEST_POSTGRES_URL to an admin URL such as
+postgresql+psycopg://postgres:postgres@localhost:5432/postgres; each test gets its own throwaway database.
+CI runs both targets. The test fixture clears every Settings and TRIBUNAL_* variable from your shell first.
+
 AUTH_MODE dev trusts an X-Dev-User header and is for local use and tests only.
 
 Runtime configuration
