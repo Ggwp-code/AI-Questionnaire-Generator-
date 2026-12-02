@@ -28,6 +28,7 @@ class SubprocessVerifier:
         self.limits = limits
 
     def run(self, program: str) -> RunResult:
+        # runs as the worker's user: the program can read the worker's environment via /proc/<ppid>/environ
         return run_program(program, self.limits)
 
 
