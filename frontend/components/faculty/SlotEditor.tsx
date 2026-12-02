@@ -11,8 +11,8 @@ const toBlock = (c: { question: string; answer: string; rubric: RubricItem[]; op
 const field = 'w-full rounded-lg border border-warm px-2 py-1 text-sm';
 const small = 'rounded-full border border-warm px-3 py-1 text-xs hover:bg-warm/40';
 
-function BlockEditor({ block, onChange, prefix, stemOnly, errors }: {
-  block: Block; onChange: (b: Block) => void; prefix: string; stemOnly?: boolean; errors?: string[];
+function BlockEditor({ block, onChange, prefix, group, stemOnly, errors }: {
+  group: string; block: Block; onChange: (b: Block) => void; prefix: string; stemOnly?: boolean; errors?: string[];
 }) {
   const lab = (n: string) => (prefix ? `${prefix} ${n}` : n[0].toUpperCase() + n.slice(1));
   const set = (p: Partial<Block>) => onChange({ ...block, ...p });
@@ -31,7 +31,7 @@ function BlockEditor({ block, onChange, prefix, stemOnly, errors }: {
             <div className="space-y-1">
               {opts.map((o, i) => (
                 <div key={i} className="flex items-center gap-2 text-sm">
-                  <label><input type="radio" name={`${prefix}-correct`} checked={block.correct === i}
+                  <label><input type="radio" name={`${group}-${prefix}-correct`} checked={block.correct === i}
                     onChange={() => set({ correct: i })} /> {lab(`correct option ${i + 1}`)}</label>
                   <label className="flex-1">{lab(`option ${i + 1}`)}
                     <input className={field} value={o} onChange={(e) => set({ options: opts.map((x, j) => (j === i ? e.target.value : x)) })} />
@@ -107,11 +107,11 @@ export default function SlotEditor({ paper, slot, onSaved, onCancel }: {
   return (
     <div className="space-y-3 rounded-xl border border-warm p-3">
       <ErrorNotice error={shown} />
-      <BlockEditor block={top} onChange={setTop} prefix="" stemOnly={hasParts} />
+      <BlockEditor group={slot.id} block={top} onChange={setTop} prefix="" stemOnly={hasParts} />
       {parts.map((b, i) => (
         <fieldset key={i} className="space-y-2 rounded-lg border border-warm p-3">
           <legend className="px-1 text-sm font-medium">Part {current.parts![i].label}</legend>
-          <BlockEditor block={b} prefix={`Part ${current.parts![i].label}`} errors={partErrors(i)}
+          <BlockEditor group={slot.id} block={b} prefix={`Part ${current.parts![i].label}`} errors={partErrors(i)}
             onChange={(nb) => setParts(parts.map((x, j) => (j === i ? nb : x)))} />
         </fieldset>
       ))}

@@ -41,10 +41,10 @@ export default function SlotCard({ paper, slot, onChanged, types = [] }: {
   const v = content?.verification ?? rev?.review?.verification;
   const disputed = rev?.review?.disputed;
 
-  const run = (p: Promise<unknown>) => {
+  const run = (p: Promise<unknown>, staleOn409 = false) => {
     setError(null);
     p.then(() => { setNote(null); onChanged(); }, (e) => {
-      if (e instanceof ApiError && e.status === 409 && e.code !== 'export_blocked') {
+      if (staleOn409 && e instanceof ApiError && e.status === 409) {
         setNote('This question changed since you opened it. The current version is shown below.');
         onChanged();
       } else setError(e);
@@ -94,7 +94,7 @@ export default function SlotCard({ paper, slot, onChanged, types = [] }: {
         <button type="button" className={btn} disabled={busy} onClick={() => run(regenerateSlot(paper.id, slot.number))}>Regenerate</button>
         {rev && (slot.status === 'drafted' || slot.status === 'needs_review') && (
           <button type="button" className="rounded-full bg-accent px-4 py-1 text-sm font-medium text-white hover:bg-accent-hover"
-            onClick={() => run(approveSlot(paper.id, slot.number, rev.id))}>Approve</button>
+            onClick={() => run(approveSlot(paper.id, slot.number, rev.id), true)}>Approve</button>
         )}
       </div>
     </article>

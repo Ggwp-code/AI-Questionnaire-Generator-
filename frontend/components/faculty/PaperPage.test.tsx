@@ -277,6 +277,31 @@ describe('PaperPage', () => {
     expect(getPaper).toHaveBeenCalledTimes(n);
   });
 
+  it('keeps radio groups separate when two editors are open', async () => {
+    const mcq = (id: string, n: number) => slot({ id, number: n, question_type: 'mcq',
+      revision: rev({ id: `r${n}`, content: content({ options: ['a', 'b'], correct_option: 0 }) }) });
+    vi.mocked(getPaper).mockResolvedValue(paper([mcq('s1', 1), mcq('s2', 2)]));
+    render(<PaperPage pid="p1" />);
+    const edits = await screen.findAllByRole('button', { name: 'Edit' });
+    await userEvent.click(edits[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const [first, second] = screen.getAllByRole('article');
+    await userEvent.click(within(second).getByLabelText('Correct option 2'));
+    expect((within(first).getByLabelText('Correct option 1') as HTMLInputElement).checked).toBe(true);
+    expect((within(second).getByLabelText('Correct option 2') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('shows the server message, not the changed message, for a 409 from regenerate', async () => {
+    vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
+    vi.mocked(regenerateSlot).mockRejectedValue(new ApiError(409, 'conflict', 'slot is busy', ['a job is already running']));
+    render(<PaperPage pid="p1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
+    expect(await screen.findByText('slot is busy')).toBeTruthy();
+    expect(screen.getByText('a job is already running')).toBeTruthy();
+    expect(screen.queryByText(/changed since you opened it/)).toBeNull();
+    expect(getPaper).toHaveBeenCalledTimes(1);
+  });
+
   it('shows a load error from the server', async () => {
     vi.mocked(getPaper).mockRejectedValue(new ApiError(500, 'x', 'Server broke', ['why']));
     render(<PaperPage pid="p1" />);
