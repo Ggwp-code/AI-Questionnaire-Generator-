@@ -62,7 +62,7 @@ describe('StageHistory', () => {
     expect(rows[0].textContent).toContain('Returned to Writer');
     expect(rows[1].textContent).toContain('Returned to Writer');
     expect(rows[2].textContent).toContain('Returned to Code gen');
-    expect(rows[3].textContent).toContain('Returned to Writer');
+    expect(within(rows[3]).queryByText(/Returned to/)).toBeNull();
     expect(within(rows[4]).queryByText(/Returned to/)).toBeNull();
   });
 

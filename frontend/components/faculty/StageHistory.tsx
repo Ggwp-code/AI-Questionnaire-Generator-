@@ -12,7 +12,6 @@ const NAMES: Record<string, string> = {
 // The stage a step sends the work back to, from the outcomes the pipeline writes; undefined when it sends nothing back.
 function returnedTo(s: Step): string | undefined {
   if (s.stage === 'structure' && s.outcome === 'fail') return 'writer';
-  if (s.stage === 'verification' && s.outcome === 'mismatch') return 'writer';
   if ((s.stage === 'review' || s.stage === 'reasoner') && s.outcome === 'revise_question') return 'writer';
   if ((s.stage === 'review' || s.stage === 'reasoner') && s.outcome === 'fix_verifier') return 'codegen';
   return undefined;
