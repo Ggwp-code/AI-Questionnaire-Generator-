@@ -169,6 +169,8 @@ def test_mismatch_then_fix_verifier_then_pass(pipeline):
     assert slot.status == "drafted"
     assert [o for st, o in stages(ctx, slot.id) if st == "verification"] == ["mismatch", "pass"]
     assert len(revs(ctx, slot.id)) == 1 and len(fake.writer.calls) == 1
+    (rev,) = revs(ctx, slot.id)
+    assert rev.review["verdict"] == "pass" and "codegen_fault" not in rev.review  # the earlier fault is cleared
     retry = fake.codegen.calls[1]
     assert "The program adds the wrong numbers" not in retry and "4217" not in retry
     assert CODEGEN_FAULTS["wrong_method"] in retry and "5000" in retry  # its own previous program and output

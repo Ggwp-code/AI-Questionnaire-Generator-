@@ -134,10 +134,12 @@ def run_pipeline(ctx: AppContext, snapshot: ConfigSnapshot, slot_id: str,
     def record(s, stage: str, outcome: str, *, rev_id: str | None = None, feedback: str | None = None,
                res: ProviderResult | None = None, model: str | None = None, prompt: PromptTemplate | None = None,
                review: dict | None = None) -> None:
-        """Add one stage outcome in transaction `s`, merging `review` into the revision's review record."""
+        """Add one stage outcome in transaction `s`, merging `review` into the revision's review record
+        (a None value removes its key)."""
         if review:
             revision = s.get(Revision, rev_id)
-            revision.review = {**(revision.review or {}), **review}
+            merged = {**(revision.review or {}), **review}
+            revision.review = {k: v for k, v in merged.items() if v is not None}
         attempts[stage] += 1
         s.add(PipelineStep(slot_id=slot_id, revision_id=rev_id, job_id=job_id, stage=stage, attempt=attempts[stage],
                            outcome=outcome, feedback=feedback, model=model,
@@ -233,8 +235,8 @@ def run_pipeline(ctx: AppContext, snapshot: ConfigSnapshot, slot_id: str,
         except (ProviderError, DraftInvalid) as exc:
             result = Review(verdict="faculty_review", reasons=[f"{role_name} unavailable: {exc}"])
         fault = result.codegen_fault if result.verdict == "fix_verifier" else None
-        saved = {"verdict": result.verdict, "reasons": result.reasons, "model": role.model,
-                 **({"codegen_fault": fault} if fault else {}), **({"disputed": disputed} if disputed else {})}
+        saved = {"verdict": result.verdict, "reasons": result.reasons, "model": role.model, "codegen_fault": fault,
+                 **({"disputed": disputed} if disputed else {})}
         step("reasoner" if disputed else "review", result.verdict, rev_id=rev_id,
              feedback=_join(fault and f"codegen fault: {fault}", *result.reasons) or None, res=res, model=role.model,
              prompt=template, review=saved)
