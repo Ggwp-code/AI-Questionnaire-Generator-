@@ -120,7 +120,7 @@ def test_computational_mcq(computed, options, key, status):
 def test_parts_name_the_mismatch():
     parts = [DraftPart(label="a", question="q", answer="1"), DraftPart(label="b", question="q", answer="2")]
     d = verdict({"parts": [1, 3]}, parts=parts)
-    assert d.status == "mismatch" and "part b" in d.detail and d.per_part == ["pass", d.per_part[1]]
+    assert d.status == "mismatch" and "part b" in d.detail and d.per_part == ["pass", "computed 3 but the proposed answer is 2"]
     assert verdict({"parts": [1, 2]}, parts=parts).status == "pass"
 
 
@@ -143,6 +143,10 @@ def test_parse_accepts_shapes():
 @pytest.mark.parametrize("line", [
     "nope", "[1]", '{"answer": 1, "x": 2}', '{"answer": [1]}', '{"answer": true}', '{"parts": 1}',
     '{"parts": [[1]]}', '{"unsupported": false}', '{"option_index": "0", "answer": 1}', None,
+    '{"option_index": -1, "answer": 1}', '{"option_index": true, "answer": 1}',
+    '{"answer": NaN}', '{"answer": Infinity}', '{"answer": -Infinity}', '{"answer": 1e999}',
+    '{"option_index": 0, "answer": NaN}', '{"parts": [1, NaN]}', '{"parts": [{"option_index": 0, "answer": 1e999}]}',
+    '{"parts": [{"option_index": -2, "answer": 1}]}',
 ])
 def test_parse_rejects(line):
     with pytest.raises(VerifierOutputInvalid):
@@ -152,3 +156,10 @@ def test_parse_rejects(line):
 def test_parse_rejects_failed_run():
     with pytest.raises(VerifierOutputInvalid):
         parse_verifier_output(run('{"answer": 1}', status="timeout"))
+
+
+def test_parts_length_mismatch():
+    parts = [DraftPart(label="a", question="q", answer="1"), DraftPart(label="b", question="q", answer="2")]
+    for out in ({"parts": [1]}, {"parts": []}, {"parts": [1, 2, 3]}, {"answer": 1}):
+        assert verdict(out, parts=parts).status == "mismatch"
+    assert parse_verifier_output(run('{"parts": []}'))  # shape is valid; compare reports the count

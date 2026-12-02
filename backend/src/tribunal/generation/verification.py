@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import math
 import operator
 import re
 from dataclasses import dataclass
@@ -131,12 +132,13 @@ class Verdict:
 
 
 def _is_value(v: object) -> bool:
-    return isinstance(v, (str, int, float)) and not isinstance(v, bool)
+    return isinstance(v, (str, int, float)) and not isinstance(v, bool) and (not isinstance(v, float) or math.isfinite(v))
 
 
 def _is_choice(v: object) -> bool:
     return (isinstance(v, dict) and set(v) == {"option_index", "answer"} and _is_value(v["answer"])
-            and isinstance(v["option_index"], int) and not isinstance(v["option_index"], bool))
+            and isinstance(v["option_index"], int) and not isinstance(v["option_index"], bool)
+            and v["option_index"] >= 0)
 
 
 def parse_verifier_output(result: RunResult) -> dict:
