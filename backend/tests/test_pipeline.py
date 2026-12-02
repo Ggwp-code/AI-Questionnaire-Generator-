@@ -295,6 +295,7 @@ def test_conceptual_runs_mandatory_and_selected_checks_and_always_reviews(pipeli
     assert checks["ignored"] == ["made_up"] and checks["passed"] is True
     assert "verification" not in rev.review
     assert "answer_length_fits_marks" in fake.reviewer.calls[0]
+    assert "states its own answer" in fake.reviewer.calls[0]  # short answers are left to review
     for name in ("answer_not_in_question", "answer_length_fits_marks", "rubric_items_distinct",
                  "options_plausible_length"):
         assert name in fake.codegen.calls[0]

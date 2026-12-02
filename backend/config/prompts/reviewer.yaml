@@ -24,7 +24,8 @@ user: |
   not establish that the question is right.
   {% endif %}
   Check that the question is answerable as written and matches the slot, that the passages support the
-  answer, that the rubric fits the marks and that the citations point to supporting passages.
+  answer, that the rubric fits the marks and that the citations point to supporting passages. Use
+  "revise_question" for a question that states its own answer.
 
   Reply with one JSON object:
   {"verdict": "pass" | "revise_question" | "fix_verifier" | "faculty_review", "reasons": ["..."]}

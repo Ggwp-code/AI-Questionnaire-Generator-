@@ -122,22 +122,26 @@ def test_answer_not_in_question():
 def test_answer_not_in_question_searches_every_question_text():
     c = CHECKS["answer_not_in_question"]
     numeric = ctx(parts=[1, 1], question_type="numerical")
-    short = parted()
-    short.question = "Each box holds 4 apples."
-    short.parts[0].answer, short.parts[1].answer = "4", "12"
-    assert c(short, numeric) == ["part a answer is contained in the question"]  # short answer, shared stem
-    as_number = parted()
-    as_number.question = "Each box holds 4.0 apples."
-    as_number.parts[0].answer, as_number.parts[1].answer = "4", "12"
-    assert c(as_number, numeric) == ["part a answer is contained in the question"]
+    stem = parted()
+    stem.question = "Each crate holds 4217 apples."
+    stem.parts[0].answer, stem.parts[1].answer = "4217", "9133"
+    assert c(stem, numeric) == ["part a answer is contained in the question"]  # answer in the shared stem
     sibling = parted()
     sibling.parts[0].answer, sibling.parts[1].answer = "4217", "9133"
     sibling.parts[1].question = "Using 4217 from part a, add 4916."
     assert c(sibling, numeric) == ["part a answer is contained in the question"]
     inside = parted()
-    inside.question = "Box 14 holds 41 apples."
-    inside.parts[0].answer, inside.parts[1].answer = "4", "1"
+    inside.question = "Crate 14217 holds 42170 apples."
+    inside.parts[0].answer, inside.parts[1].answer = "4217", "9133"
     assert c(inside, numeric) == []  # whole tokens only
+
+
+def test_answer_not_in_question_allows_answers_that_equal_given_values():
+    c = CHECKS["answer_not_in_question"]
+    median = good(question="What is the median of 1, 3, 5?", answer="3")
+    assert c(median, ctx(question_type="numerical")) == []
+    trace = good(question="What does this print?\nx = 3\nfor i in range(2):\n    x = x * 2 - 3\nprint(x)", answer="3")
+    assert c(trace, ctx(question_type="trace")) == []  # the output equals a literal in the code
 
 
 def test_answer_not_in_question_ignores_the_keyed_option():
