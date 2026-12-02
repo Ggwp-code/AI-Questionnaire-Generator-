@@ -91,6 +91,45 @@ checks whether the question, assumptions, units, answer and rubric follow from t
 A trace must reduce to a numeric calculation. Questions requiring arbitrary program execution or
 a nonnumeric result need faculty review. Faculty approval gates release of the answer key.
 
+Question pipeline
+-----------------
+
+Each slot runs these stages, and every outcome is stored as a pipeline step (stage, attempt,
+outcome, feedback, model, revision), listed by GET /api/papers/{pid}/slots/{n}/steps (subject
+members only, oldest first; steps with the same timestamp are ordered by id):
+  reader         reads the cited passages
+  writer         drafts the question; an unparseable draft is recorded as invalid
+  structure      mechanical checks (marks, parts, MCQ keys, citations); a failure goes back to the writer
+  codegen        writes a verifier program (computational) or extra checks (conceptual); it never sees
+                 the proposed answer, rubric or key
+  verification   runs the program, or the checks, and compares with the answer
+  review         the reviewer returns pass, revise_question, fix_verifier or faculty_review
+  reasoner       only when a disputed review is escalated (generation.escalate_disputed_reviews)
+  output         released: the revision that was verified and reviewed becomes the slot's draft
+
+Routing: revise_question goes to the writer, fix_verifier goes to code gen together with one fault
+category (crashed, timed_out, output_too_large, output_wrong_shape, solved_a_different_question,
+misread_a_given_value, wrong_method, precision_or_rounding or other). Limits, from the runtime
+configuration: generation.max_writer_rounds drafts per slot run (structure failures and
+revise_question use them up) and generation.max_codegen_rounds code gen replies per draft
+(unparseable replies and fix_verifier use them up). At a limit the slot ends needs_review with the
+reason. A slot ends drafted only after a passing verification and a pass review. If the verifier
+is unavailable (down, timed out, garbage), the slot ends needs_review without code gen retries.
+
+Verifier modes (VERIFIER_MODE):
+  service      POST /run to VERIFIER_URL with the bearer token VERIFIER_TOKEN; required on hosted profiles
+  subprocess   runs the same runner next to the worker, for development only
+VERIFIER_URL is required in service mode. The service itself, its flags and its token are described
+under "Verifier service" above; build and run it exactly as shown there (docker build -f
+deploy/verifier.Dockerfile, run with --network none and VERIFIER_TOKEN set).
+
+Verifier program contract: Python 3.12, standard library plus numpy and sympy, no input; the last
+line of stdout is one JSON object: {"answer": v}, {"parts": [v, ...]}, {"option_index": n,
+"answer": v} for a computational MCQ, or {"unsupported": true} when no program can solve it. Output
+is bounded by the verifier limits.
+The verifier extra (pip install -e "backend[dev,openai,s3,verifier]") installs sympy for the
+subprocess mode and for tests; the image installs its own pinned copy.
+
 Verifier service
 ----------------
 
