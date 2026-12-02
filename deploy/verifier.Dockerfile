@@ -9,7 +9,8 @@ FROM python:3.12-slim
 
 # tini (PID 1) reaps killed programs, whose zombies would otherwise count against RLIMIT_NPROC.
 # The sandbox uid is fixed and unusual because RLIMIT_NPROC counts every process of a uid on the
-# kernel, the host's included. No setuid or setgid programs are left for a program to exec.
+# kernel, the host's included. uid 10002 stays unused: it is the real uid of the service's kill
+# helper (service.py). No setuid or setgid programs are left for a program to exec.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tini \
  && rm -rf /var/lib/apt/lists/* \

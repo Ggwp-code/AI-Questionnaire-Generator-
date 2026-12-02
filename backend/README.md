@@ -118,12 +118,17 @@ The service starts as root only to run each program as the unprivileged sandbox 
 shell, no home; HOME is the run directory under /tmp), so a program cannot read the service's
 environment, signal it or reach another run. It runs one program at a time: concurrent requests
 wait their turn, up to the caller's own timeout. After each run, before the run directory is
-removed, it kills every process of the sandbox user with one kill(-1) sent as that user (so a
-process that keeps changing pid cannot slip past), then removes every System V IPC object and what
+removed, it kills every process of the sandbox user, then removes every System V IPC object and what
 that user left in /tmp and /dev/shm; tini reaps the killed processes. Programs cannot create POSIX
-message queues (RLIMIT_MSGQUEUE is 0). If a process is still alive after a few seconds of SIGKILL,
-or the service cannot return to root after removing IPC objects, it exits and the restart policy
-starts a fresh container.
+message queues (RLIMIT_MSGQUEUE is 0).
+
+The kill is one kill(-1, SIGKILL) from a forked helper holding the sandbox uid as its effective uid.
+It signals every other process of that uid atomically, and forks with a pending SIGKILL fail, so an
+empty scan after a helper that exited 0 means no process of the uid remains. Anything less ends in a
+fail-closed exit (the container restarts), never in a clean result. The helper's real and saved uid
+are a separate unused uid (10002), so no sandbox process can signal or stop it. Any error during the
+cleanup, or a failed return to root after removing IPC objects, also exits the service, and the
+restart policy starts a fresh container.
 
 With --network none the service is reachable only inside the container's network namespace. The CI
 job verifier-image enters it with nsenter to run tests/verifier_isolation, which skip unless

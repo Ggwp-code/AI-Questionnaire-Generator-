@@ -2,6 +2,7 @@ import glob
 import json
 import os
 import platform
+import signal
 import subprocess
 import sys
 import tempfile
@@ -166,15 +167,93 @@ def test_sandbox_scan_lists_a_process_whose_main_thread_exited():
         proc.wait()
 
 
+# Subprocess snippets that run the sandbox cleanup with every root-only or dangerous call stubbed:
+# no kill(-1) ever runs here, and _remove_ipc never touches this machine's IPC objects.
+CLEANUP_PRELUDE = (
+    "from tribunal.verifier import service\n"
+    "def boom(*args):\n"
+    "    raise OSError('injected failure')\n"
+    "service.KILL_DEADLINE_SECONDS = 0.2\n"
+    "service._send_kill = lambda uid, gid: None\n"
+    "service._remove_ipc = lambda uid: None\n"
+)
+
+
+def _cleanup(stubs: str) -> subprocess.CompletedProcess:
+    code = CLEANUP_PRELUDE + stubs + "service._clear_sandbox(2 ** 22 + 1, 2 ** 22 + 1)\n"
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10)
+
+
 def test_cleanup_fails_closed_when_a_process_will_not_die():
-    code = (
-        "from tribunal.verifier import service\n"
-        "service.KILL_DEADLINE_SECONDS = 0.2\n"
-        "service._sandbox_pids = lambda uid: [2 ** 22 + 1]\n"  # beyond pid_max: SIGKILL never removes it
-        "service._clear_sandbox(2 ** 22 + 1, 2 ** 22 + 1)\n"
-    )
-    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10)
-    assert r.returncode == 1 and "survived SIGKILL" in r.stderr
+    r = _cleanup("service._sandbox_pids = lambda uid: [2 ** 22 + 1]\n")  # beyond pid_max: never dies
+    assert r.returncode == 1 and "not confirmed clean" in r.stderr
+
+
+@pytest.mark.parametrize("confirmed, exit_code", [(True, 0), (False, 1)])
+def test_an_empty_scan_counts_only_after_a_confirmed_kill(confirmed, exit_code):
+    r = _cleanup(f"service._kill_all = lambda uid, gid, deadline: {confirmed}\nservice._sandbox_pids = lambda uid: []\n")
+    assert r.returncode == exit_code, r.stderr
+    assert ("not confirmed clean" in r.stderr) is (not confirmed)
+
+
+@pytest.mark.parametrize(
+    "stubs",
+    [
+        "import os\nos.fork = boom\n",  # the helper cannot be started
+        "import os\nos.listdir = boom\n",  # /proc cannot be read
+        "service._kill_all = lambda uid, gid, deadline: True\nservice._sandbox_pids = lambda uid: []\n"
+        "service._remove_ipc = boom\n",  # IPC removal (for example the switch to the sandbox euid) fails
+    ],
+    ids=["fork", "proc", "ipc"],
+)
+def test_cleanup_errors_fail_closed(stubs):
+    r = _cleanup(stubs)
+    assert r.returncode == 1 and "injected failure" in r.stderr and "Traceback" not in r.stderr
+
+
+def _crash(uid, gid):
+    raise PermissionError("id switch failed")
+
+
+def _die(uid, gid):
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def _stop(uid, gid):
+    os.kill(os.getpid(), signal.SIGSTOP)
+
+
+def _stopped_or_zombie_children() -> list[int]:
+    found = []
+    for pid in os.listdir("/proc"):
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                state, ppid = f.read().rsplit(")", 1)[1].split()[:2]
+        except (OSError, ValueError):
+            continue
+        if int(ppid) == os.getpid() and state in "TtZ":
+            found.append(int(pid))
+    return found
+
+
+# The helper's work (_send_kill) is stubbed: switching uid needs root, and a real kill(-1) as the
+# test user's own uid would kill every process of that user.
+@pytest.mark.parametrize(
+    "send_kill, confirmed",
+    [(lambda uid, gid: None, True), (_crash, False), (_die, False)],
+    ids=["sent", "id_switch_failed", "helper_killed"],
+)
+def test_kill_is_confirmed_only_by_a_helper_that_exited_0(monkeypatch, send_kill, confirmed):
+    monkeypatch.setattr(service, "_send_kill", send_kill)
+    assert service._kill_all(2 ** 22 + 1, 2 ** 22 + 1, time.monotonic() + 5) is confirmed
+    assert _stopped_or_zombie_children() == []
+
+
+def test_a_stopped_helper_is_killed_and_reaped_at_the_deadline(monkeypatch):
+    monkeypatch.setattr(service, "_send_kill", _stop)
+    start = time.monotonic()
+    assert service._kill_all(2 ** 22 + 1, 2 ** 22 + 1, start + 0.3) is False
+    assert time.monotonic() - start < 3 and _stopped_or_zombie_children() == []
 
 
 @pytest.mark.parametrize("token", [None, ""])

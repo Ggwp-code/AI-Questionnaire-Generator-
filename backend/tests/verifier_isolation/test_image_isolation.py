@@ -63,6 +63,43 @@ for _ in range(4):
 print(json.dumps({"answer": "started"}))
 """
 
+# Attackers of the cleanup's kill helper, started once the program itself has exited: one keeps
+# sending SIGKILL to every process of its uid and changes pid, one keeps sending SIGSTOP.
+KILL_AND_HOP = """
+import json, os, signal
+if os.fork() == 0:
+    os.setsid()
+    parent = os.getppid()
+    while os.getppid() == parent:
+        pass
+    while True:
+        for _ in range(20):
+            try:
+                os.kill(-1, signal.SIGKILL)
+            except OSError:
+                pass
+        try:
+            if os.fork():
+                os._exit(0)
+        except OSError:
+            pass
+print(json.dumps({"answer": "started"}))
+"""
+STOPPER = """
+import json, os, signal
+if os.fork() == 0:
+    os.setsid()
+    parent = os.getppid()
+    while os.getppid() == parent:
+        pass
+    while True:
+        try:
+            os.kill(-1, signal.SIGSTOP)
+        except OSError:
+            pass
+print(json.dumps({"answer": "started"}))
+"""
+
 
 @pytest.fixture(scope="module", autouse=True)
 def service_ready():
@@ -254,6 +291,14 @@ def test_pid_hopping_processes_do_not_survive_the_run():
     # A scan-and-kill loop misses a hopper now and then, so give it many chances to.
     for _ in range(20):
         assert answer(HOPPERS) == "started"
+        assert answer(OWN_PROCESSES) == []
+
+
+@pytest.mark.parametrize("attacker", [KILL_AND_HOP, STOPPER], ids=["kill_and_hop", "stopper"])
+def test_attackers_of_the_kill_helper_do_not_survive_the_run(attacker):
+    # The service must neither leave the attacker alive nor hang (the request timeout ends a hang).
+    for _ in range(10):
+        assert answer(attacker) == "started"
         assert answer(OWN_PROCESSES) == []
 
 

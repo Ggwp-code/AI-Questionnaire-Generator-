@@ -27,6 +27,7 @@ from tribunal.verifier.runner import Limits, run_program
 
 SANDBOX_USER = "sandbox"
 KILL_DEADLINE_SECONDS = 5
+KILL_HELPER_UID = 10002  # unused in the image: real and saved uid of the cleanup's kill helper
 MAX_PROGRAM_BYTES = 64 * 1024
 MAX_BODY_BYTES = 8 * MAX_PROGRAM_BYTES  # JSON escapes can make program text up to six times longer
 # Equal to the verifier section of config/runtime.example.yaml.
@@ -97,21 +98,38 @@ def _fail_closed(why: str) -> None:
     os._exit(1)
 
 
-def _kill_all(uid: int, gid: int) -> None:
-    """SIGKILL every process of the sandbox uid with one kill(-1) from a helper that is that uid. The
-    kernel signals them all under one lock, and a fork fails once SIGKILL is pending, so a process
-    that keeps changing pid cannot slip past as it can between a listing and a kill. The service and
-    tini keep real uid 0, so the signal cannot reach them; kill(-1) also skips the helper itself."""
+def _send_kill(uid: int, gid: int) -> None:
+    """Runs in the kill helper. Its effective uid is the sandbox uid, so it may signal every sandbox
+    process; its real and saved uid are KILL_HELPER_UID, so no sandbox process may signal or stop it,
+    and it cannot signal root's processes. kill(-1) skips the helper itself and PID 1 (tini)."""
+    os.setgroups([])
+    os.setresgid(gid, gid, gid)
+    os.setresuid(KILL_HELPER_UID, uid, KILL_HELPER_UID)
+    try:
+        os.kill(-1, signal.SIGKILL)
+    except ProcessLookupError:
+        pass  # nothing left to signal
+
+
+def _kill_all(uid: int, gid: int, deadline: float) -> bool:
+    """SIGKILL every process of the sandbox uid with one kill(-1) from a forked helper. True only if
+    the helper sent it and exited 0; a helper still running at the deadline (stopped, say) is killed
+    and reaped here, which root can always do."""
     pid = os.fork()
     if pid == 0:
+        code = 1
         try:
-            os.setgroups([])
-            os.setresgid(gid, gid, gid)
-            os.setresuid(uid, uid, uid)
-            os.kill(-1, signal.SIGKILL)
+            _send_kill(uid, gid)
+            code = 0
         finally:
-            os._exit(0)
-    os.waitpid(pid, 0)
+            os._exit(code)
+    while not (done := os.waitpid(pid, os.WNOHANG))[0]:
+        if time.monotonic() > deadline:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+            return False
+        time.sleep(0.001)
+    return os.waitstatus_to_exitcode(done[1]) == 0
 
 
 def _remove_ipc(uid: int) -> None:
@@ -142,26 +160,32 @@ def _remove_ipc(uid: int) -> None:
 
 
 def _clear_sandbox(uid: int, gid: int) -> None:
-    """Kill every process of the sandbox uid (setsid, double-fork and pid-hopping escapes included),
-    then remove the IPC objects and the files it left behind. Runs before the run directory is removed."""
-    deadline = time.monotonic() + KILL_DEADLINE_SECONDS
-    while True:
-        _kill_all(uid, gid)
-        if not (pids := _sandbox_pids(uid)):
-            break
-        if time.monotonic() > deadline:
-            _fail_closed(f"sandbox processes {pids} survived SIGKILL")
-        time.sleep(0.01)
-    _remove_ipc(uid)
-    for top in (tempfile.gettempdir(), "/dev/shm"):
-        with contextlib.suppress(FileNotFoundError):
-            for entry in os.scandir(top):
-                if entry.stat(follow_symlinks=False).st_uid != uid:
-                    continue
-                if entry.is_dir(follow_symlinks=False):
-                    shutil.rmtree(entry.path, ignore_errors=True)
-                else:
-                    os.unlink(entry.path)
+    """Kill every process of the sandbox uid, then remove the IPC objects and the files it left
+    behind; runs before the run directory is removed. kill(-1) signals every process of the uid at
+    once and a fork with SIGKILL pending fails, so an empty scan after a helper that exited 0 means
+    none remains. Anything less, or any error here, ends the service instead of a clean result."""
+    try:
+        deadline = time.monotonic() + KILL_DEADLINE_SECONDS
+        while True:
+            killed = _kill_all(uid, gid, deadline)
+            pids = _sandbox_pids(uid)
+            if killed and not pids:
+                break
+            if time.monotonic() > deadline:
+                _fail_closed(f"sandbox not confirmed clean (helper exited 0: {killed}, live: {pids})")
+            time.sleep(0.01)
+        _remove_ipc(uid)
+        for top in (tempfile.gettempdir(), "/dev/shm"):
+            with contextlib.suppress(FileNotFoundError):
+                for entry in os.scandir(top):
+                    if entry.stat(follow_symlinks=False).st_uid != uid:
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        shutil.rmtree(entry.path, ignore_errors=True)
+                    else:
+                        os.unlink(entry.path)
+    except Exception as exc:
+        _fail_closed(f"sandbox cleanup failed: {type(exc).__name__}: {exc}")
 
 
 class _Handler(BaseHTTPRequestHandler):
