@@ -153,7 +153,8 @@ class GenerationConfig(_Strict):
     bloom_levels: list[LevelConfig]
     difficulty_levels: list[LevelConfig]
     mcq_option_count: PositiveInt
-    max_revisions: int = Field(ge=0)
+    max_writer_rounds: PositiveInt  # drafts per slot run; structure failures and revise_question use them up
+    max_codegen_rounds: PositiveInt  # code gen replies per draft; unparseable replies and fix_verifier use them up
     reviewer_enabled: bool
     escalate_disputed_reviews: bool
     numeric_relative_tolerance: PositiveFloat
@@ -161,6 +162,18 @@ class GenerationConfig(_Strict):
     placeholder_patterns: list[str]
     # None only in snapshots stored before this field existed (no length bound); the runtime file must set it
     words_per_mark: WordsPerMark | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _stored_retry_limit(cls, data: Any) -> Any:
+        # Snapshots stored before the staged pipeline carry max_revisions (retries after the first draft) and
+        # allowed two code gen replies per draft. The runtime file must use the new keys (load_runtime_config).
+        if isinstance(data, dict) and "max_revisions" in data:
+            data = dict(data)
+            retries = data.pop("max_revisions")
+            data.setdefault("max_writer_rounds", 1 + retries)
+            data.setdefault("max_codegen_rounds", 2)
+        return data
 
 
 class ConcurrencyConfig(_Strict):
@@ -354,8 +367,12 @@ def load_runtime_config(path: str | Path) -> ConfigSnapshot:
 
     if resolved.get("verifier") is None:
         missing.append("verifier: Field required")
-    if (resolved.get("generation") or {}).get("words_per_mark") is None:
-        missing.append("generation.words_per_mark: Field required")
+    generation = resolved.get("generation") or {}
+    for key in ("words_per_mark", "max_writer_rounds", "max_codegen_rounds"):
+        if generation.get(key) is None:
+            missing.append(f"generation.{key}: Field required")
+    if "max_revisions" in generation:
+        missing.append("generation.max_revisions was replaced by max_writer_rounds and max_codegen_rounds")
     if missing:
         raise ConfigurationError(missing)
     try:

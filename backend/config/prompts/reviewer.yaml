@@ -1,5 +1,5 @@
 id: reviewer
-version: "2"
+version: "3"
 system: |
   You review a draft exam question against its source passages. Judge only from the passages.
   Output plain text without emojis. Reply with a single JSON object and nothing else.
@@ -14,12 +14,23 @@ user: |
   Draft to review:
   {{ draft_block }}
 
-  Check that the question matches the slot, that the answer is supported by the passages, that the
-  rubric is sensible and that the citations point to passages that support the answer. For a
-  numerical question or trace, check the interpretation, units and assumptions against the source.
-  An arithmetic match alone does not establish that the calculation answers the question.
+  Structural check report:
+  {{ checks_block }}
+  {% if verification_block %}
+  Verification: a program written from the student-facing question alone, without the proposed answer,
+  was run and its result compared with the proposed answer:
+  {{ verification_block }}
+  {% endif %}
+  Check that the question is answerable as written and matches the slot, that the passages support the
+  answer, that the rubric fits the marks and that the citations point to passages that support the
+  answer. For a numerical question or trace, check the interpretation, units and assumptions against
+  the source; agreement with the program alone does not establish that the question is right.
 
   Reply with one JSON object:
-  {"verdict": "pass" | "revise" | "faculty_review", "reasons": ["..."]}
-  Use "pass" when the draft is acceptable, "revise" when the writer can fix it, and "faculty_review"
-  when a person must decide.
+  {"verdict": "pass" | "revise_question" | "fix_verifier" | "faculty_review", "reasons": ["..."]}
+  - "pass": the draft is acceptable as it stands{% if verification_block %} and the verification status is "pass"{% endif %}.
+  - "revise_question": the question, answer, rubric or citations are at fault; the reasons go to the writer.
+  - "fix_verifier": the draft is right but the verifier (the program, or the chosen checks) is at fault or
+    could not run. The reasons go to its author, who must solve the question independently: describe what
+    it does wrong and never state the proposed answer, the correct option or the rubric.
+  - "faculty_review": a person must decide.

@@ -39,7 +39,7 @@ class Draft(BaseModel, extra="ignore"):
 
 
 class Review(BaseModel, extra="ignore"):
-    verdict: Literal["pass", "revise", "faculty_review"]
+    verdict: Literal["pass", "revise_question", "fix_verifier", "faculty_review"]
     reasons: list[str] = []
 
 

@@ -73,8 +73,16 @@ def test_example_question_formats_and_codegen_prompt(monkeypatch):
     assert expected <= set(config.prompts["writer"].type_instructions)
     codegen = config.roles["codegen"]
     assert codegen.model == config.roles["reviewer"].model
-    _, user = render(config.prompts[codegen.prompt], question_block="Compute the area.")
-    assert user.strip() == "Compute the area."
+    from tribunal.generation.checks import SELECTABLE
+
+    template = config.prompts[codegen.prompt]
+    _, program = render(template, computational=True, feedback="", question_block="Compute the area.")
+    _, checks = render(template, computational=False, feedback="- fix it", question_block="Compute the area.")
+    assert program.rstrip().endswith("Compute the area.") and checks.rstrip().endswith("Compute the area.")
+    assert '{"program":' in program and '{"checks":' not in program and "- fix it" not in program
+    assert '{"checks":' in checks and "- fix it" in checks
+    assert all(name in checks for name in SELECTABLE)
+    assert config.generation.max_writer_rounds == config.generation.max_codegen_rounds == 2
 
 
 def test_older_short_answer_snapshot_without_codegen_loads(snapshot):
@@ -144,3 +152,36 @@ def test_runtime_file_without_words_per_mark_is_a_problem(tmp_path, test_env):
     with pytest.raises(ConfigurationError) as exc:
         load_runtime_config(p)
     assert any("words_per_mark" in x for x in exc.value.problems)
+
+
+def test_snapshot_stored_before_the_staged_pipeline_loads(snapshot):
+    from tribunal.runtime_config import snapshot_from_json
+
+    content = snapshot.as_json()
+    for key in ("max_writer_rounds", "max_codegen_rounds"):
+        content["generation"].pop(key, None)
+    content["generation"]["max_revisions"] = 1  # one retry after the first draft, as stored before the change
+    g = snapshot_from_json(content).config.generation
+    assert (g.max_writer_rounds, g.max_codegen_rounds) == (2, 2)
+
+
+@pytest.mark.parametrize("change, problem", [
+    ({"max_writer_rounds": None}, "generation.max_writer_rounds: Field required"),
+    ({"max_codegen_rounds": None}, "generation.max_codegen_rounds: Field required"),
+    ({"max_revisions": 1}, "generation.max_revisions was replaced by max_writer_rounds and max_codegen_rounds"),
+])
+def test_runtime_file_needs_the_pipeline_limits(tmp_path, test_env, change, problem):
+    import yaml
+
+    raw = yaml.safe_load(test_env["runtime"].read_text())
+    for key, value in change.items():
+        if value is None:
+            raw["generation"].pop(key, None)
+        else:
+            raw["generation"][key] = value
+    p = tmp_path / "r.yaml"
+    raw["prompts"] = {k: {"file": str(test_env["runtime"].parent / v["file"])} for k, v in raw["prompts"].items()}
+    p.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ConfigurationError) as exc:
+        load_runtime_config(p)
+    assert problem in exc.value.problems

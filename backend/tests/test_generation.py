@@ -73,8 +73,9 @@ def make_ctx(settings, fake_ocr, holder):
     return ctx
 
 
-def make_paper(ctx, topics=("Decision trees", "Linear regression", "Neural networks"), n=3, question_type="short_answer"):
-    section = dict(SPEC["sections"][0], count=n, question_type=question_type)
+def make_paper(ctx, topics=("Decision trees", "Linear regression", "Neural networks"), n=3, question_type="short_answer",
+               parts=None):
+    section = dict(SPEC["sections"][0], count=n, question_type=question_type, **({"parts": parts} if parts else {}))
     spec = dict(SPEC, sections=[section], total_marks=2 * n)
     with ctx.session_factory.begin() as s:
         user = make_user(s, "g@example.com")
@@ -99,7 +100,7 @@ def make_paper(ctx, topics=("Decision trees", "Linear regression", "Neural netwo
         for sp in expand_blueprint(parse_template_spec(spec), paper.topic_ids, ctx.snapshot.config):
             s.add(Slot(paper_id=paper.id, number=sp.number, section=sp.section, question_type=sp.question_type,
                        marks=sp.marks, bloom=sp.bloom, difficulty=sp.difficulty, topic_id=sp.topic_id,
-                       topic_title=titles[sp.topic_id]))
+                       topic_title=titles[sp.topic_id], parts=sp.parts))
         ids = (paper.id, doc.id)
     ingest_document(ctx, ctx.snapshot, ids[1])
     return ids
@@ -204,16 +205,16 @@ def test_revise_then_pass(settings, fake_ocr, fake_holder):
     assert "- no citations" in calls[1] and "- no citations" not in calls[0]
 
 
-@pytest.mark.parametrize("reasoner, expected", [("pass", "drafted"), ("revise", "needs_review")])
+@pytest.mark.parametrize("reasoner, expected", [("pass", "drafted"), ("revise_question", "needs_review")])
 def test_disputed_review_escalates(gen, reasoner, expected):
     ctx, pid, h = gen
-    h["fake"].reviewer = verdict("revise")
+    h["fake"].reviewer = verdict("revise_question")
     h["fake"].reasoner = verdict(reasoner)
     done = go(ctx, pid)
     assert {s.status for s in done} == {expected}
     for slot in done:
         review = revs(ctx, slot.id)[-1].review
-        assert review["disputed"] == {"verdict": "revise", "reasons": ["because"], "model": review["disputed"]["model"]}
+        assert review["disputed"] == {"verdict": "revise_question", "reasons": ["because"], "model": "stub-reviewer"}
         assert review["verdict"] == reasoner
         detail = "the reasoner overruled the reviewer: because" if reasoner == "pass" else "because"
         assert slot.status_detail == detail
@@ -497,6 +498,11 @@ def computational(settings, test_env, fake_ocr, fake_holder):
     return setup
 
 
+def _program(value, kind="numerical"):
+    out = {"option_index": 2, "answer": value} if kind == "computational_mcq" else {"answer": value}
+    return json.dumps({"program": f"import json\nprint(json.dumps({out!r}))"})
+
+
 @pytest.mark.parametrize("kind", ["numerical", "calculation", "trace", "computational_mcq"])
 def test_independent_computation_survives_disputed_review(computational, kind):
     ctx, pid, fake = computational(kind)
@@ -505,15 +511,15 @@ def test_independent_computation_survives_disputed_review(computational, kind):
     def codegen(user):
         verifier_calls.append(user)
         assert "What is twice two?" in user
-        assert '"answer":' not in user and "[P:" not in user and '"rubric":' not in user
+        assert '"answer": "4"' not in user and "[P:" not in user and '"rubric":' not in user
         assert '"correct_option":' not in user
         if kind == "computational_mcq":
             assert '"options":' in user
-        return '{"expression":"2*2"}'
+        return _program(4, kind)
 
     def reviewer(user):
-        assert '"verification":' in user and '"expression": "2*2"' in user
-        return verdict("revise")(user)
+        assert '"status": "pass"' in user and "print(json.dumps(" in user
+        return verdict("revise_question")(user)
 
     fake.codegen, fake.reviewer, fake.reasoner = codegen, reviewer, verdict("pass")
     (slot,) = go(ctx, pid)
@@ -523,17 +529,16 @@ def test_independent_computation_survives_disputed_review(computational, kind):
     for rev in revisions:
         assert rev.review["verification"]["status"] == "pass"
         assert rev.model == "stub-math-writer"
-    assert revisions[-1].review["disputed"]["verdict"] == "revise"
+    assert revisions[-1].review["disputed"]["verdict"] == "revise_question"
 
 
-def test_mismatch_revises_writer_and_fails_when_exhausted(computational):
+def test_disabled_review_never_drafts(computational):
     ctx, pid, fake = computational(reviewer=False)
-    fake.codegen = lambda _: '{"expression":"2+3"}'
+    fake.codegen = lambda _: _program(4)
     (slot,) = go(ctx, pid)
-    assert slot.status == "failed"
-    revisions = revs(ctx, slot.id)
-    assert [r.review["verification"]["status"] for r in revisions] == ["mismatch", "mismatch"]
-    assert revisions[0].review["verification"]["detail"] in fake.prompts[1]
+    assert (slot.status, slot.status_detail) == ("needs_review", "review is disabled in this configuration")
+    (rev,) = revs(ctx, slot.id)
+    assert rev.review["verification"]["status"] == "pass"
 
 
 @pytest.mark.parametrize("fault,expected,call_count", [
@@ -541,7 +546,7 @@ def test_mismatch_revises_writer_and_fails_when_exhausted(computational):
     ("invalid", "invalid", 2), ("unsupported", "unsupported", 1), ("repair", "pass", 2),
 ])
 def test_verification_failures_and_bounded_repair(computational, fault, expected, call_count):
-    ctx, pid, fake = computational(codegen=fault != "missing", reviewer=False)
+    ctx, pid, fake = computational(codegen=fault != "missing")
     calls = []
 
     def codegen(user):
@@ -551,17 +556,17 @@ def test_verification_failures_and_bounded_repair(computational, fault, expected
         if fault == "unsupported":
             return '{"unsupported":true}'
         if fault == "repair" and len(calls) == 2:
-            return '{"expression":"2+2"}'
+            return _program(4)
         return "invalid JSON"
 
-    fake.codegen = codegen
+    fake.codegen, fake.reviewer = codegen, verdict("pass")
     (slot,) = go(ctx, pid)
     assert slot.status == ("drafted" if expected == "pass" else "needs_review")
     (rev,) = revs(ctx, slot.id)
-    assert rev.review["verification"]["status"] == expected
+    assert rev.review["verification"]["status"] == expected and rev.review["verdict"] == "pass"
     assert len(calls) == call_count
     if call_count == 2:
-        assert "Correct this problem" in calls[1]
+        assert "Your previous reply had these problems" in calls[1] and "not valid JSON" in calls[1]
 
 
 def test_verification_follows_structural_checks(computational):
@@ -577,4 +582,5 @@ def test_verification_follows_structural_checks(computational):
     fake.codegen = lambda _: pytest.fail("structurally invalid draft reached codegen")
     (slot,) = go(ctx, pid)
     assert slot.status == "failed" and "no citations" in slot.status_detail
-    assert all(not r.review for r in revs(ctx, slot.id))
+    assert all(r.review == {"checks": {"passed": False, "problems": ["no citations"], "ran": r.review["checks"]["ran"],
+                                       "ignored": []}} for r in revs(ctx, slot.id))
