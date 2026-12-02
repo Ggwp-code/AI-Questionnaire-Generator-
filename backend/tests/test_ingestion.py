@@ -67,6 +67,17 @@ def test_mixed_page_gets_ocr(ctx, fake_ocr):
     assert page.method == "native+ocr" and "OCR BODY TEXT" in page.text and len(page.text) > len("OCR BODY TEXT") + 1
 
 
+def test_nul_in_page_text_is_stripped(ctx, fake_ocr):
+    # PostgreSQL text and JSONB reject NUL, so it must never reach the database.
+    fake_ocr.texts = {1: "a\x00b " * 40}
+    doc = _run(ctx, _doc(ctx, scanned_pdf(1)))
+    assert doc.status == "ready"
+    with ctx.session_factory() as s:
+        assert [p.text for p in s.scalars(select(Page))] == ["ab " * 40]
+        passages = [p.text for p in s.scalars(select(Passage))]
+    assert passages and all("\x00" not in t and t.startswith("ab ") for t in passages)
+
+
 def test_not_a_pdf_fails_visibly(ctx):
     doc = _run(ctx, _doc(ctx, b"not a pdf"))
     assert doc.status == "failed" and doc.error == "file is not a readable PDF"

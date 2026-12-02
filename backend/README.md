@@ -44,6 +44,11 @@ Also required, by profile:
 A paper keeps the configuration it was created with: regenerating, editing and exporting it use that
 configuration, and only new papers use the current one.
 
+Tests run on SQLite by default. To run them on PostgreSQL, start pgvector/pgvector:pg16 and set
+TRIBUNAL_TEST_POSTGRES_URL to an admin URL such as
+postgresql+psycopg://postgres:postgres@localhost:5432/postgres; each test gets its own throwaway database.
+CI runs both targets. The test fixture clears every Settings and TRIBUNAL_* variable from your shell first.
+
 AUTH_MODE dev trusts an X-Dev-User header and is for local use and tests only.
 
 Cloudflare Access
@@ -183,7 +188,7 @@ Commands
 
     tribunal check-config   validate settings and runtime configuration (exit 2 names each problem)
     tribunal db-upgrade     apply database migrations
-    tribunal serve          run the HTTP API
+    tribunal serve          run the HTTP API (HOST defaults to 127.0.0.1 on local/test, 0.0.0.0 on hosted profiles)
     tribunal worker         run the background job worker
     tribunal scan-text --config backend/config/runtime.example.yaml PATH...
                             report emoji in text files (exit 1 on findings)
@@ -234,3 +239,17 @@ Not in this build
 
 The Anthropic provider, OpenAI embeddings, contents-page outlines, layout extraction,
 progress streaming, legacy import and frontend integration.
+
+## Container images
+
+Both images are `linux/amd64`, built from the repository root, and run `tribunal serve` as a non-root user on port 8080 (`HOST=0.0.0.0`, `PORT=8080`).
+
+- `deploy/api.Dockerfile`: the API and generation jobs. Includes the DejaVu Sans fonts and sets `PDF_FONT_REGULAR` and `PDF_FONT_BOLD` to them.
+- `deploy/ingest.Dockerfile`: ingestion jobs with OCR (`ocrmypdf`, `tesseract-ocr`) and the same DejaVu Sans fonts and `PDF_FONT_*` variables as the API image (hosted profiles require them). Build argument `TESSERACT_LANGS` (default `"eng hin"`) lists one `tesseract-ocr-<lang>` package per entry.
+
+```
+docker build --platform linux/amd64 -f deploy/api.Dockerfile -t tribunal-api .
+docker build --platform linux/amd64 -f deploy/ingest.Dockerfile --build-arg TESSERACT_LANGS="eng hin" -t tribunal-ingest .
+```
+
+No setting or secret is baked in. `APP_PROFILE`, `DATABASE_URL`, credentials and `RUNTIME_CONFIG` arrive as environment variables at container start. The runtime config files are copied to `/app/config`, so `RUNTIME_CONFIG=/app/config/runtime.example.yaml` is a valid value.

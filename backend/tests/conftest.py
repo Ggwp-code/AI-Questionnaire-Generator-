@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import os
+import uuid
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 
 from tribunal.runtime_config import ConfigSnapshot, RuntimeConfig, load_runtime_config
 from tribunal.settings import Settings, load_settings, reset_settings_cache
@@ -11,19 +16,38 @@ from tribunal.textpolicy import TextPolicy
 FIXTURE_RUNTIME = Path(__file__).parent / "fixtures" / "runtime.yaml"
 
 
+def _clear_env(monkeypatch) -> None:
+    """Drop everything Settings or the runtime config could read from a developer's shell."""
+    for name in list(os.environ):
+        if name != "TRIBUNAL_TEST_POSTGRES_URL" and (name.startswith("TRIBUNAL_") or name.lower() in Settings.model_fields):
+            monkeypatch.delenv(name)
+
+
 @pytest.fixture
-def test_env(tmp_path, monkeypatch) -> dict[str, Path]:
+def test_env(tmp_path, monkeypatch) -> Iterator[dict[str, Path]]:
+    _clear_env(monkeypatch)
     store = tmp_path / "store"
     db = tmp_path / "tribunal.db"
+    url = f"sqlite:///{db}"
+    admin_url = os.environ.get("TRIBUNAL_TEST_POSTGRES_URL")
+    if admin_url:
+        name = f"tribunal_test_{uuid.uuid4().hex[:12]}"
+        admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
+        with admin.connect() as conn:
+            conn.execute(text(f'CREATE DATABASE "{name}"'))
+        url = make_url(admin_url).set(database=name).render_as_string(hide_password=False)
     monkeypatch.setenv("APP_PROFILE", "test")
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db}")
+    monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("RUNTIME_CONFIG", str(FIXTURE_RUNTIME))
     monkeypatch.setenv("AUTH_MODE", "dev")
     monkeypatch.setenv("STORAGE_BACKEND", "local")
     monkeypatch.setenv("STORAGE_LOCAL_ROOT", str(store))
     monkeypatch.setenv("SIGNING_SECRET", "s" * 40)
-    monkeypatch.delenv("TRIBUNAL_ENV_FILE", raising=False)
-    return {"tmp": tmp_path, "db": db, "store": store, "runtime": FIXTURE_RUNTIME}
+    yield {"tmp": tmp_path, "db": db, "store": store, "runtime": FIXTURE_RUNTIME}
+    if admin_url:
+        with admin.connect() as conn:
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        admin.dispose()
 
 
 @pytest.fixture

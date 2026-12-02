@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from tribunal.api.routers import documents, papers, subjects
+from tribunal.api.routers import documents, internal, papers, subjects
 from tribunal.context import AppContext
 from tribunal.errors import TribunalError
 
@@ -32,4 +32,7 @@ def create_app(ctx: AppContext) -> FastAPI:
 
     for module in (subjects, documents, papers):
         app.include_router(module.router)
+    token = ctx.settings.internal_dispatch_token
+    if token is not None and token.get_secret_value():
+        app.include_router(internal.router)
     return app
