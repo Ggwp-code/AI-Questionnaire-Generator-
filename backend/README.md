@@ -75,34 +75,6 @@ list reports the excluded page numbers in its excluded_pages field. Changing the
 settings, re-extracts the book on its next ingest; outline topics that the new outline no longer has are hidden and cannot be
 picked for new papers. Renaming an outline topic makes it a faculty topic, which rebuilds keep.
 
-Question generation and verification
-------------------------------------
-
-The example runtime enables short answer, long answer, conceptual MCQ, numerical,
-trace and computational MCQ slots. Each writer receives the slot requirements and retrieved
-source passages. To change a type's writer, set its `generation.question_types.<type>.writer_role`
-to a configured role. The role's prompt supplies the corresponding `type_instructions`.
-
-Both MCQ formats require the configured number of distinct, nonblank choices, a zero-based
-`correct_option` and an answer matching the selected choice. Computational MCQs use numeric
-options. Numerical questions and traces ask for one final number. The question should state
-the inputs, expected units and any arithmetic updates so a solver can work from the question alone.
-
-For a computational slot, the `codegen` role receives the question and any choices. The writer's answer,
-selected index and rubric are withheld. It translates the problem into an arithmetic expression. The backend
-evaluates supported arithmetic and compares the result with the answer using
-`generation.numeric_relative_tolerance`. The example uses 0.01 (1%) and assigns codegen the
-reviewer model. Set `roles.codegen.model` or `roles.codegen.provider` to choose a different
-assignment. A mismatch goes back to the writer within the configured revision limit. An
-unusable expression gets one correction attempt. Unsupported calculations and unavailable
-verification go to faculty review. Each checked revision records its verification outcome.
-Existing short-answer configurations can keep their original roles.
-
-A numeric match checks the calculation represented by the expression. The source reviewer still
-checks whether the question, assumptions, units, answer and rubric follow from the cited passages.
-A trace must reduce to a numeric calculation. Questions requiring arbitrary program execution or
-a nonnumeric result need faculty review. Faculty approval gates release of the answer key.
-
 Question pipeline
 -----------------
 
@@ -119,14 +91,31 @@ members only, oldest first; steps with the same timestamp are ordered by id):
   reasoner       only when a disputed review is escalated (generation.escalate_disputed_reviews)
   output         released: the revision that was verified and reviewed becomes the slot's draft
 
+Code gen outcomes: ok, unsupported (no program can solve it), invalid (an unparseable reply),
+unavailable (the provider failed) and skipped (no codegen role in the configuration).
+
+Each question type's writer is generation.question_types.<type>.writer_role (default writer); the
+role's prompt supplies the type's type_instructions. Numerical answers are plain numbers; trace
+answers and computational MCQ options may be numbers or strings (regular expression results,
+printed output). Verification compares two plain numbers within generation.numeric_relative_tolerance
+and anything else as text after whitespace normalisation. A computational MCQ, or MCQ part, passes
+only when exactly one option matches the verifier's value and that option is the key.
+
 Routing: revise_question goes to the writer, fix_verifier goes to code gen together with one fault
 category (crashed, timed_out, output_too_large, output_wrong_shape, solved_a_different_question,
-misread_a_given_value, wrong_method, precision_or_rounding or other). Limits, from the runtime
-configuration: generation.max_writer_rounds drafts per slot run (structure failures and
-revise_question use them up) and generation.max_codegen_rounds code gen replies per draft
-(unparseable replies and fix_verifier use them up). At a limit the slot ends needs_review with the
-reason. A slot ends drafted only after a passing verification and a pass review. If the verifier
-is unavailable (down, timed out, garbage), the slot ends needs_review without code gen retries.
+misread_a_given_value, wrong_method, precision_or_rounding, unsuitable_checks or other). Limits, from
+the runtime configuration: generation.max_writer_rounds drafts per slot run (unparseable drafts,
+structure failures and revise_question use them up) and generation.max_codegen_rounds code gen
+replies per draft (unparseable replies and fix_verifier use them up). If the last writer round ends
+in an unparseable draft or a structure failure, the slot ends failed with those problems. A
+revise_question in the last writer round goes to the reasoner when escalation is on; otherwise, and
+at the code gen limit, the slot ends needs_review with the reason. A slot ends drafted only after a
+passing verification and a pass review. If the verifier is unavailable (down, timed out, garbage),
+the slot ends needs_review without code gen retries.
+
+The example gives codegen max_output_tokens 3000, far more than a single value needs: the reply is a
+whole program escaped inside JSON, often one solution per part, and reasoning models count their
+reasoning tokens against the same limit.
 
 Verifier modes (VERIFIER_MODE):
   service      POST /run to VERIFIER_URL with the bearer token VERIFIER_TOKEN; required on hosted profiles
@@ -202,7 +191,7 @@ Commands
 Tests
 -----
 
-    pip install -e "backend[dev,openai,s3]"
+    pip install -e "backend[dev,openai,s3,verifier]"
     cd backend && pytest
     ruff check backend
 
