@@ -91,6 +91,29 @@ def _sandbox_pids(uid: int) -> list[int]:
     return pids
 
 
+def _fail_closed(why: str) -> None:
+    # The container stops (and restarts under its restart policy) rather than keep serving.
+    print(f"verifier: {why}; exiting", file=sys.stderr, flush=True)
+    os._exit(1)
+
+
+def _kill_all(uid: int, gid: int) -> None:
+    """SIGKILL every process of the sandbox uid with one kill(-1) from a helper that is that uid. The
+    kernel signals them all under one lock, and a fork fails once SIGKILL is pending, so a process
+    that keeps changing pid cannot slip past as it can between a listing and a kill. The service and
+    tini keep real uid 0, so the signal cannot reach them; kill(-1) also skips the helper itself."""
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.setgroups([])
+            os.setresgid(gid, gid, gid)
+            os.setresuid(uid, uid, uid)
+            os.kill(-1, signal.SIGKILL)
+        finally:
+            os._exit(0)
+    os.waitpid(pid, 0)
+
+
 def _remove_ipc(uid: int) -> None:
     """Remove every System V IPC object; the service creates none. IPC_RMID needs the creator's uid
     or CAP_SYS_ADMIN, which a container lacks, so this acts as the sandbox user for the call."""
@@ -112,24 +135,25 @@ def _remove_ipc(uid: int) -> None:
         for semid in ids["sem"]:
             libc.semctl(semid, 0, ipc_rmid)
     finally:
-        os.seteuid(0)
+        try:
+            os.seteuid(0)
+        except OSError:
+            _fail_closed("could not return to euid 0 after removing IPC objects")
 
 
-def _clear_sandbox(uid: int) -> None:
-    """Kill every process of the sandbox uid (setsid and double-fork escapes included), then remove
-    the IPC objects and the files it left behind. Runs before the run directory is removed."""
+def _clear_sandbox(uid: int, gid: int) -> None:
+    """Kill every process of the sandbox uid (setsid, double-fork and pid-hopping escapes included),
+    then remove the IPC objects and the files it left behind. Runs before the run directory is removed."""
     deadline = time.monotonic() + KILL_DEADLINE_SECONDS
-    while pids := _sandbox_pids(uid):
+    while True:
+        _kill_all(uid, gid)
+        if not (pids := _sandbox_pids(uid)):
+            break
         if time.monotonic() > deadline:
-            # Fail closed: the container restarts rather than let a survivor meet the next program.
-            print(f"verifier: sandbox processes {pids} survived SIGKILL; exiting", file=sys.stderr, flush=True)
-            os._exit(1)
-        for pid in pids:
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(pid, signal.SIGKILL)
+            _fail_closed(f"sandbox processes {pids} survived SIGKILL")
         time.sleep(0.01)
     _remove_ipc(uid)
-    for top in (tempfile.gettempdir(), "/dev/shm", "/dev/mqueue"):
+    for top in (tempfile.gettempdir(), "/dev/shm"):
         with contextlib.suppress(FileNotFoundError):
             for entry in os.scandir(top):
                 if entry.stat(follow_symlinks=False).st_uid != uid:
@@ -177,7 +201,7 @@ class _Handler(BaseHTTPRequestHandler):
         ):
             return self.send_error(400)
         sandbox = self.server.sandbox
-        cleanup = functools.partial(_clear_sandbox, sandbox[0]) if sandbox else None
+        cleanup = functools.partial(_clear_sandbox, *sandbox) if sandbox else None
         result = run_program(program, limits, user=sandbox, after_run=cleanup)
         payload = json.dumps(asdict(result)).encode()
         self.send_response(200)

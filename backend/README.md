@@ -96,12 +96,12 @@ Verifier service
 
 Verifier programs run in a separate service built from deploy/verifier.Dockerfile: python:3.12-slim
 with pinned numpy and sympy, tini and two files (runner.py, service.py); no secrets. Build it from
-the repository root and run it with networking off, a read-only root, a size-capped /tmp and a
-memory cap:
+the repository root and run it with networking off, a read-only root, a size-capped /tmp, a memory
+cap and a restart policy:
 
     docker build -f deploy/verifier.Dockerfile -t tribunal-verifier .
     docker run --network none --read-only --memory 2g --tmpfs /tmp:rw,size=64m,mode=1777 \
-        -e VERIFIER_TOKEN tribunal-verifier
+        --restart on-failure -e VERIFIER_TOKEN tribunal-verifier
 
 The memory cap bounds everything a run holds at once: RLIMIT_AS limits each process, but not System V
 shared memory a program has detached. On Cloudflare the container's instance size plays this role.
@@ -118,9 +118,12 @@ The service starts as root only to run each program as the unprivileged sandbox 
 shell, no home; HOME is the run directory under /tmp), so a program cannot read the service's
 environment, signal it or reach another run. It runs one program at a time: concurrent requests
 wait their turn, up to the caller's own timeout. After each run, before the run directory is
-removed, it kills every process of the sandbox user and removes every System V IPC object and what
-that user left in /tmp, /dev/shm and /dev/mqueue; tini reaps the killed processes. If a process is
-still alive after a few seconds of SIGKILL, the service exits so the container restarts.
+removed, it kills every process of the sandbox user with one kill(-1) sent as that user (so a
+process that keeps changing pid cannot slip past), then removes every System V IPC object and what
+that user left in /tmp and /dev/shm; tini reaps the killed processes. Programs cannot create POSIX
+message queues (RLIMIT_MSGQUEUE is 0). If a process is still alive after a few seconds of SIGKILL,
+or the service cannot return to root after removing IPC objects, it exits and the restart policy
+starts a fresh container.
 
 With --network none the service is reachable only inside the container's network namespace. The CI
 job verifier-image enters it with nsenter to run tests/verifier_isolation, which skip unless

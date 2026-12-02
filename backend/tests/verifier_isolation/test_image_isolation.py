@@ -22,7 +22,8 @@ EXAMPLE_LIMITS = yaml.safe_load((Path(__file__).parents[2] / "config" / "runtime
 SMALL = dict(EXAMPLE_LIMITS, cpu_seconds=2, wall_seconds=5, memory_mb=256)
 
 # Lists the live processes of the program's own uid other than itself. A process is live while any
-# of its threads is: the leader reads Z once its own thread exits even though others still run.
+# of its threads is: the leader reads Z once its own thread exits even though others still run. One
+# pass can miss a process that changes pid as it is read, so this takes the union of many passes.
 OWN_PROCESSES = """
 import json, os
 def state(path):
@@ -31,19 +32,35 @@ def state(path):
             return f.read().split("State:\\t")[1][0]
     except (OSError, IndexError):
         return "X"
-others = []
-for pid in os.listdir("/proc"):
-    if not pid.isdigit() or int(pid) == os.getpid():
-        continue
-    try:
-        with open(f"/proc/{pid}/status", errors="replace") as f:
-            uid = f.read().split("Uid:\\t")[1].split()[0]
-        tids = os.listdir(f"/proc/{pid}/task")
-    except OSError:
-        continue
-    if uid == str(os.getuid()) and any(state(f"/proc/{pid}/task/{t}/status") not in "ZX" for t in tids):
-        others.append(int(pid))
-print(json.dumps({"answer": others}))
+others = set()
+for _ in range(50):
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit() or int(pid) == os.getpid():
+            continue
+        try:
+            with open(f"/proc/{pid}/status", errors="replace") as f:
+                uid = f.read().split("Uid:\\t")[1].split()[0]
+            tids = os.listdir(f"/proc/{pid}/task")
+        except OSError:
+            continue
+        if uid == str(os.getuid()) and any(state(f"/proc/{pid}/task/{t}/status") not in "ZX" for t in tids):
+            others.add(int(pid))
+print(json.dumps({"answer": sorted(others)}))
+"""
+
+# Four processes that each take a new pid all the time: fork, then the parent exits.
+HOPPERS = """
+import json, os
+for _ in range(4):
+    if os.fork() == 0:
+        os.setsid()
+        while True:
+            try:
+                if os.fork():
+                    os._exit(0)
+            except OSError:
+                pass
+print(json.dumps({"answer": "started"}))
 """
 
 
@@ -191,20 +208,19 @@ addr = libc.shmat(shmid, None, 0)
 assert shmid >= 0 and addr not in (None, 2 ** 64 - 1), ctypes.get_errno()
 ctypes.memset(addr, 1, size)  # touched, then detached: the memory stays with the segment
 libc.shmdt(ctypes.c_void_p(addr))
-queue = libc.mq_open(b"/leftover", os.O_CREAT | os.O_RDWR, 0o600, None)
+queue = libc.mq_open(b"/leftover", os.O_CREAT | os.O_RDWR, 0o600, None)  # RLIMIT_MSGQUEUE 0: -1
 print(json.dumps({"answer": {"shm": shmid, "msg": libc.msgget(0, 0o1600), "sem": libc.semget(0, 1, 0o1600),
                              "mqueue": queue}}))
 """)
-    assert min(created.values()) >= 0, created
+    assert created.pop("mqueue") == -1 and min(created.values()) >= 0, created
     assert answer("""
 import json, os
 left = {}
 for kind in ("shm", "msg", "sem"):
     with open(f"/proc/sysvipc/{kind}") as f:
         left[kind] = f.read().splitlines()[1:]
-left["mqueue"] = os.listdir("/dev/mqueue") if os.path.isdir("/dev/mqueue") else []
 print(json.dumps({"answer": left}))
-""") == {"shm": [], "msg": [], "sem": [], "mqueue": []}
+""") == {"shm": [], "msg": [], "sem": []}
 
 
 def test_escaped_processes_do_not_survive_the_run():
@@ -232,6 +248,13 @@ if os.fork() == 0:
 print(json.dumps({"answer": "started"}))
 """) == "started"
     assert answer(OWN_PROCESSES) == []
+
+
+def test_pid_hopping_processes_do_not_survive_the_run():
+    # A scan-and-kill loop misses a hopper now and then, so give it many chances to.
+    for _ in range(20):
+        assert answer(HOPPERS) == "started"
+        assert answer(OWN_PROCESSES) == []
 
 
 def test_fork_loop_is_stopped():

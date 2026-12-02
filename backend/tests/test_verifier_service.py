@@ -171,7 +171,7 @@ def test_cleanup_fails_closed_when_a_process_will_not_die():
         "from tribunal.verifier import service\n"
         "service.KILL_DEADLINE_SECONDS = 0.2\n"
         "service._sandbox_pids = lambda uid: [2 ** 22 + 1]\n"  # beyond pid_max: SIGKILL never removes it
-        "service._clear_sandbox(2 ** 22 + 1)\n"
+        "service._clear_sandbox(2 ** 22 + 1, 2 ** 22 + 1)\n"
     )
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10)
     assert r.returncode == 1 and "survived SIGKILL" in r.stderr
@@ -187,17 +187,16 @@ def test_service_refuses_to_start_without_a_token(token):
     assert r.returncode != 0 and "VERIFIER_TOKEN" in r.stderr
 
 
-def test_program_is_written_before_the_sandbox_user_owns_the_directory(monkeypatch):
-    program_present = []
+def test_program_is_chowned_before_its_directory_without_following_links(monkeypatch):
+    calls = []
 
-    def chown(path, uid, gid):
-        if os.path.isdir(path):
-            program_present.append(os.path.isfile(os.path.join(path, "program.py")))
+    def chown(path, uid, gid, *, follow_symlinks=True):
+        calls.append(("dir" if os.path.isdir(path) else os.path.basename(path), follow_symlinks))
 
     monkeypatch.setattr(runner.os, "chown", chown)
-    # Without root the switch to the user fails (an error result); only the order matters here.
+    # Without root the switch to the user fails (an error result); only the chown calls matter here.
     run_program("print('{}')\n", LIMITS, user=(os.getuid(), os.getgid()))
-    assert program_present == [True]
+    assert calls == [("program.py", False), ("dir", False)]
 
 
 def test_after_run_comes_before_the_run_directory_is_removed():
@@ -209,3 +208,35 @@ def test_after_run_comes_before_the_run_directory_is_removed():
     )
     cwd = json.loads(r.last_line)
     assert cwd in seen and not os.path.exists(cwd)
+
+
+def test_posix_message_queues_cannot_be_created():
+    # Queues outlive the run and cannot be listed without the mqueue mount, so none may exist.
+    program = (
+        "import ctypes, json, os\n"
+        "libc = ctypes.CDLL(None)\n"
+        "fd = libc.mq_open(b'/verifier-test-queue', os.O_CREAT | os.O_RDWR, 0o600, None)\n"
+        "if fd >= 0:\n"
+        "    libc.mq_unlink(b'/verifier-test-queue')  # leave nothing behind on this machine\n"
+        "print(json.dumps({'answer': fd}))\n"
+    )
+    r = run_program(program, LIMITS)
+    assert r.status == "ok" and json.loads(r.last_line)["answer"] == -1
+
+
+def test_failed_return_to_root_fails_closed():
+    code = (
+        "import os\n"
+        "from tribunal.verifier import service\n"
+        "class NoLibc:\n"
+        "    def __getattr__(self, name):\n"
+        "        return lambda *args: 0\n"
+        "service.ctypes.CDLL = lambda name: NoLibc()\n"  # never touch this machine's IPC objects
+        "def seteuid(uid):\n"
+        "    if uid == 0:\n"
+        "        raise PermissionError(1, 'Operation not permitted')\n"
+        "os.seteuid = seteuid\n"
+        "service._remove_ipc(2 ** 22 + 1)\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10)
+    assert r.returncode == 1 and "could not return to euid 0" in r.stderr and "Traceback" not in r.stderr

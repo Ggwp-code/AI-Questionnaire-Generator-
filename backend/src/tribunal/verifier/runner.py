@@ -46,6 +46,8 @@ def _apply_limits(limits: Limits, user: tuple[int, int] | None):
         resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
         resource.setrlimit(resource.RLIMIT_NPROC, (limits.max_processes, limits.max_processes))
         resource.setrlimit(resource.RLIMIT_FSIZE, (limits.max_file_bytes, limits.max_file_bytes))
+        # No POSIX message queues: they outlive the run and cannot be listed without the mqueue mount.
+        resource.setrlimit(resource.RLIMIT_MSGQUEUE, (0, 0))
         if user:
             # After the limits, before exec: the program never runs with the service's ids.
             os.setgroups([])
@@ -80,9 +82,10 @@ def run_program(
         except UnicodeEncodeError:
             return RunResult("error", None, "program text is not valid UTF-8")
         if user:
-            # Only once the program is written: the sandbox user never owns the directory before.
-            for owned in (workdir, path):
-                os.chown(owned, *user)
+            # Once the program is written, the file before its directory, never through a link: the
+            # sandbox user owns nothing here while root still works inside.
+            for owned in (path, workdir):
+                os.chown(owned, *user, follow_symlinks=False)
         try:
             proc = subprocess.Popen(
                 [python, "-I", "program.py"],
