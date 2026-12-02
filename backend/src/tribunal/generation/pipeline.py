@@ -34,6 +34,7 @@ from tribunal.generation.providers.base import ProviderError, ProviderResult
 from tribunal.generation.verification import (
     COMPUTATIONAL_TYPES,
     VerifierOutputInvalid,
+    clip,
     compare,
     parse_verifier_output,
 )
@@ -105,7 +106,8 @@ def _verify(ctx: AppContext, program: str, draft: Draft, question_type: str, tol
         return {"status": "unavailable", "detail": str(exc), "program": program}
     except Exception as exc:  # any other client failure is the service's too: the slot needs a person, the job goes on
         return {"status": "unavailable", "detail": f"verifier service failed: {type(exc).__name__}", "program": program}
-    record = {"program": program, "run": asdict(run)}  # whatever the program printed is its result, never an outage
+    # whatever the program printed is its result, never an outage; prompts and records keep a bounded line
+    record = {"program": program, "run": {**asdict(run), "last_line": run.last_line and clip(run.last_line)}}
     try:
         verdict = compare(parse_verifier_output(run), draft, question_type, tolerance)
     except VerifierOutputInvalid as exc:

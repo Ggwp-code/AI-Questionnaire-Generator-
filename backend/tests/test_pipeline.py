@@ -477,3 +477,20 @@ def test_regenerate_job_with_deeply_nested_output_succeeds_without_retry(pipelin
         job = s.get(Job, jid)
         assert (job.status, job.attempts) == ("done", 1)
     assert slots(ctx, pid)[0].status == "needs_review" and len(fake.codegen.calls) == 1
+
+
+def test_long_program_output_is_clipped_in_prompts_and_records(pipeline):
+    ctx, pid, fake = pipeline(max_codegen_rounds=2)
+    fake.codegen = script({"program": "import json\nprint(json.dumps({'answer': 'x' * 4000}))"})
+    fake.reviewer = script(review("fix_verifier", "Wrong.", fault="output_wrong_shape"))
+    slot = go(ctx, pid)
+    long = "x" * 501
+    assert len(fake.codegen.calls) == 2 and long not in fake.codegen.calls[1]
+    assert len(fake.reviewer.calls) == 2 and all(long not in user for user in fake.reviewer.calls)
+    (rev,) = revs(ctx, slot.id)
+    verification = rev.review["verification"]
+    assert verification["status"] == "mismatch"
+    assert verification["run"]["last_line"].startswith('{"answer": "' + "x" * 488 + "... (3514 more characters)")
+    assert long not in verification["run"]["last_line"] and long not in verification["detail"]
+    assert slot.status == "needs_review" and long not in slot.status_detail
+    assert all(long not in (st.feedback or "") for st in steps(ctx, slot.id))

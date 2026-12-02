@@ -12,6 +12,12 @@ from tribunal.generation.draft import NUMERICAL_ANSWER_TYPES, Draft, parse_numbe
 from tribunal.verifier.runner import RunResult
 
 COMPUTATIONAL_TYPES = NUMERICAL_ANSWER_TYPES | {"trace", "computational_mcq"}
+CLIP_CHARS = 500
+
+
+def clip(text: str) -> str:
+    """Bound program output (up to the verifier's output limit) wherever it reaches a prompt or a record."""
+    return text if len(text) <= CLIP_CHARS else f"{text[:CLIP_CHARS]}... ({len(text) - CLIP_CHARS} more characters)"
 
 
 class VerifierOutputInvalid(Exception):
@@ -81,7 +87,7 @@ def _check(computed: object, answer: str, options: list[str] | None, correct: in
         value = computed["answer"]
         hits = [i for i, o in enumerate(options or []) if _same(value, o, tolerance)]
         if len(hits) != 1:
-            return f"computed value {_text(value)} matches {len(hits)} options, expected exactly 1"
+            return f"computed value {clip(_text(value))} matches {len(hits)} options, expected exactly 1"
         if hits[0] != correct:
             return f"computed value matches option {hits[0]} but the key is option {correct}"
         return None
@@ -93,7 +99,7 @@ def _check(computed: object, answer: str, options: list[str] | None, correct: in
         except ValueError:
             return "proposed answer is not a plain number"
     if not _same(computed, answer, tolerance):
-        return f"computed {_text(computed)} but the proposed answer is {_text(answer)}"
+        return f"computed {clip(_text(computed))} but the proposed answer is {clip(_text(answer))}"
     return None
 
 
