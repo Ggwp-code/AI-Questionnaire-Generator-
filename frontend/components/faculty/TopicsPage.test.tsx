@@ -1,0 +1,99 @@
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Topic } from '../../services/tribunalTypes';
+
+vi.mock('../../services/tribunalApi', async (orig) => ({
+  ...(await orig<typeof import('../../services/tribunalApi')>()),
+  listTopics: vi.fn(),
+  createTopic: vi.fn(),
+  renameTopic: vi.fn(),
+  fetchDocumentPdf: vi.fn(),
+}));
+import { ApiError, createTopic, fetchDocumentPdf, listTopics, renameTopic } from '../../services/tribunalApi';
+import TopicsPage from './TopicsPage';
+
+const topic = (o: Partial<Topic>): Topic => ({
+  id: 't1', title: 'Alpha', document_id: 'd1', page_start: 3, page_end: 9, source: 'bookmark', ...o,
+});
+
+beforeEach(() => { vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('TopicsPage', () => {
+  it('renders source labels and page ranges', async () => {
+    vi.mocked(listTopics).mockResolvedValue([
+      topic({}),
+      topic({ id: 't2', title: 'Beta', source: 'heading', page_start: 1, page_end: 2 }),
+      topic({ id: 't3', title: 'Gamma', source: 'faculty', document_id: null, page_start: null, page_end: null }),
+    ]);
+    render(<TopicsPage sid="s1" />);
+    const a = (await screen.findByText('Alpha')).closest('tr')!;
+    expect(within(a).getByText('From bookmarks')).toBeTruthy();
+    expect(within(a).getByText('Pages 3-9')).toBeTruthy();
+    const b = screen.getByText('Beta').closest('tr')!;
+    expect(within(b).getByText('From headings')).toBeTruthy();
+    const c = screen.getByText('Gamma').closest('tr')!;
+    expect(within(c).getByText('Added by faculty')).toBeTruthy();
+    expect(within(c).queryByText('Open page')).toBeNull();
+  });
+
+  it('opens the document at the first page', async () => {
+    vi.mocked(listTopics).mockResolvedValue([topic({})]);
+    const blob = new Blob(['x']);
+    vi.mocked(fetchDocumentPdf).mockResolvedValue(blob);
+    const create = vi.fn(() => 'blob:u');
+    const open = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: vi.fn() });
+    vi.stubGlobal('open', open);
+    render(<TopicsPage sid="s1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Open page' }));
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith('blob:u#page=3', '_blank'));
+    expect(fetchDocumentPdf).toHaveBeenCalledWith('d1');
+  });
+
+  it('renames and shows the server response', async () => {
+    vi.mocked(listTopics).mockResolvedValue([topic({})]);
+    vi.mocked(renameTopic).mockResolvedValue(topic({ title: 'Renamed', source: 'faculty' }));
+    render(<TopicsPage sid="s1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Rename' }));
+    const field = screen.getByLabelText('Topic title');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Renamed');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(renameTopic).toHaveBeenCalledWith('t1', 'Renamed');
+    const row = (await screen.findByText('Renamed')).closest('tr')!;
+    expect(within(row).getByText('Added by faculty')).toBeTruthy();
+    expect(screen.queryByLabelText('Topic title')).toBeNull();
+  });
+
+  it('cancel leaves the title unchanged', async () => {
+    vi.mocked(listTopics).mockResolvedValue([topic({})]);
+    render(<TopicsPage sid="s1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Rename' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(renameTopic).not.toHaveBeenCalled();
+    expect(screen.getByText('Alpha')).toBeTruthy();
+  });
+
+  it('adds a topic', async () => {
+    vi.mocked(listTopics).mockResolvedValue([]);
+    vi.mocked(createTopic).mockResolvedValue(topic({ id: 't9', title: 'Mine', source: 'faculty', document_id: null, page_start: null, page_end: null }));
+    render(<TopicsPage sid="s1" />);
+    await userEvent.type(await screen.findByLabelText('New topic'), 'Mine');
+    await userEvent.click(screen.getByRole('button', { name: 'Add topic' }));
+    expect(createTopic).toHaveBeenCalledWith('s1', 'Mine');
+    expect(await screen.findByText('Mine')).toBeTruthy();
+    expect((screen.getByLabelText('New topic') as HTMLInputElement).value).toBe('');
+  });
+
+  it('shows a 422 with its details', async () => {
+    vi.mocked(listTopics).mockResolvedValue([]);
+    vi.mocked(createTopic).mockRejectedValue(new ApiError(422, 'invalid', 'Invalid topic', ['Title is too long']));
+    render(<TopicsPage sid="s1" />);
+    await userEvent.type(await screen.findByLabelText('New topic'), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Add topic' }));
+    expect(await screen.findByText('Invalid topic')).toBeTruthy();
+    expect(screen.getByText('Title is too long')).toBeTruthy();
+  });
+});
