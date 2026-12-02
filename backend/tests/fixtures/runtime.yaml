@@ -78,6 +78,7 @@ generation:
     - '(?i)lorem ipsum'
     - '(?i)\bTODO\b'
     - '(?i)sample question'
+  words_per_mark: {min: 5, max: 120}
 concurrency:
   worker_threads: 2
   per_paper: "${TRIBUNAL_PER_PAPER:-2}"

@@ -137,6 +137,11 @@ class LevelConfig(_Strict):
     description: str
 
 
+class WordsPerMark(_Strict):
+    min: PositiveFloat
+    max: PositiveFloat
+
+
 class GenerationConfig(_Strict):
     question_types: dict[str, QuestionTypeConfig]
     bloom_levels: list[LevelConfig]
@@ -148,6 +153,7 @@ class GenerationConfig(_Strict):
     numeric_relative_tolerance: PositiveFloat
     duplicate_similarity: float = Field(gt=0, le=1)
     placeholder_patterns: list[str]
+    words_per_mark: WordsPerMark
 
 
 class ConcurrencyConfig(_Strict):
