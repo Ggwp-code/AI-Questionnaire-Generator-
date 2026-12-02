@@ -11,8 +11,14 @@ from pydantic import SecretStr
 from tribunal.verifier.runner import Limits, RunResult, run_program
 
 
+class VerifierUnavailable(Exception):
+    """The verifier itself could not run the program (service down, refused, or a malformed reply)."""
+
+
 class VerifierClient(Protocol):
-    def run(self, program: str) -> RunResult: ...
+    def run(self, program: str) -> RunResult:
+        """The program's own result; raises VerifierUnavailable when the verifier cannot run it."""
+        ...
 
 
 class SubprocessVerifier:
@@ -40,11 +46,11 @@ class HttpVerifier:
                 f"{self.url}/run", json={"program": program, "limits": asdict(self.limits)}, headers=headers
             )
             if not resp.is_success:
-                return _unavailable(str(resp.status_code))
+                raise _unavailable(str(resp.status_code))
             try:
                 body = resp.json()
             except (ValueError, RecursionError):
-                return _unavailable("malformed response")
+                raise _unavailable("malformed response") from None
             if (
                 not isinstance(body, dict)
                 or body.get("status") not in ("ok", "error", "timeout", "too_large")
@@ -52,11 +58,11 @@ class HttpVerifier:
                 or not isinstance(body["last_line"], (str, type(None)))
                 or not isinstance(body.get("stderr_tail"), str)
             ):
-                return _unavailable("malformed response")
+                raise _unavailable("malformed response")
             return RunResult(body["status"], body["last_line"], body["stderr_tail"])
         except (httpx.HTTPError, httpx.InvalidURL, ValueError, TypeError) as exc:
-            return _unavailable(type(exc).__name__)
+            raise _unavailable(type(exc).__name__) from None
 
 
-def _unavailable(why: str) -> RunResult:
-    return RunResult("error", None, f"verifier service unavailable: {why}")
+def _unavailable(why: str) -> VerifierUnavailable:
+    return VerifierUnavailable(f"verifier service unavailable: {why}")

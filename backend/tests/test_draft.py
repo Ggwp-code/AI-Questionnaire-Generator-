@@ -76,10 +76,19 @@ def test_placeholder_and_mcq():
 
 
 def test_review_parse(policy):
-    for verdict in ("pass", "revise_question", "fix_verifier", "faculty_review"):
+    for verdict in ("pass", "revise_question", "faculty_review"):
         assert parse_review(f'{{"verdict": "{verdict}", "reasons": ["cite page"]}}', policy) == Review(
             verdict=verdict, reasons=["cite page"]
         )
+    fix = parse_review('{"verdict": "fix_verifier", "reasons": ["r"], "codegen_fault": "crashed"}', policy)
+    assert fix.model_dump() == {"verdict": "fix_verifier", "reasons": ["r"], "codegen_fault": "crashed"}
+
+
+def test_fix_verifier_needs_a_known_fault_category(policy):
+    with pytest.raises(DraftInvalid):
+        parse_review('{"verdict": "fix_verifier", "reasons": ["the program is wrong"]}', policy)
+    odd = parse_review('{"verdict": "fix_verifier", "codegen_fault": "made up"}', policy)
+    assert odd.model_dump().get("codegen_fault") == "other"
 
 
 def test_review_bad_verdict(policy):

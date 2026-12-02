@@ -23,9 +23,10 @@ user: |
   - options_plausible_length: multiple choice options must have comparable lengths.
 
   Reply with {"checks": ["<name>", ...]} using only names from this list; an empty list is allowed.
-  {% endif %}{% if feedback %}
-  Your previous reply had these problems. Fix them:
-  {{ feedback }}
+  {% endif %}{% if previous %}
+  Your previous reply did not work. All that is known about it follows: your own reply, your program's own
+  run, and the kind of fault a reviewer found. Write a corrected reply.
+  {{ previous }}
   {% endif %}
   Question:
   {{ question_block }}

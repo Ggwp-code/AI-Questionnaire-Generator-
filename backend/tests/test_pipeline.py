@@ -11,10 +11,11 @@ from test_generation import make_ctx, make_paper, revs, slots
 
 from tribunal.db.models import Job, Revision, Slot
 from tribunal.db.types import utcnow
+from tribunal.generation.draft import CODEGEN_FAULTS
 from tribunal.generation.papers import regenerate, run_paper
 from tribunal.jobs.queue import claim_next, enqueue
 from tribunal.jobs.worker import run_once
-from tribunal.verifier.runner import RunResult
+from tribunal.verifier.client import VerifierUnavailable
 
 CHOICE = {"mcq", "computational_mcq"}
 COMPUTATIONAL = {"numerical", "trace", "computational_mcq"}
@@ -42,8 +43,14 @@ def stages(ctx, slot_id):
     return [(st.stage, st.outcome) for st in steps(ctx, slot_id)]
 
 
+def shown(kind, value):
+    """A trace answer is printed output: several lines, with units."""
+    return f"{value} ms\nDONE" if kind == "trace" else value
+
+
 def unit(kind, key, marks, cite, answer=None):
     question, right, options = (NUMBERS if kind in COMPUTATIONAL else WORDS)[key]
+    right = shown(kind, right)
     u = {"question": question, "answer": answer or right, "citations": [cite],
          "rubric": [{"criterion": f"RUBRICSECRET {key}", "marks": marks}]}
     if kind in CHOICE:
@@ -67,12 +74,12 @@ def writer(kind, parts=False, answers=(None,), cite=None):
     return write
 
 
-def solved(kind, parts=False, value=RIGHT):
+def solved(kind, parts=False, value=RIGHT, value_b=9133):
     def one(index, v):
-        return {"option_index": index, "answer": v} if kind == "computational_mcq" else v
+        return {"option_index": index, "answer": v} if kind == "computational_mcq" else shown(kind, v)
 
     if parts:
-        return {"parts": [one(0, value), one(1, 9133)]}
+        return {"parts": [one(0, value), one(1, value_b)]}
     out = one(0, value)
     return out if isinstance(out, dict) else {"answer": out}
 
@@ -94,8 +101,8 @@ def script(*replies):
     return answer
 
 
-def review(verdict, *reasons):
-    return {"verdict": verdict, "reasons": list(reasons)}
+def review(verdict, *reasons, fault="wrong_method"):
+    return {"verdict": verdict, "reasons": list(reasons), **({"codegen_fault": fault} if verdict == "fix_verifier" else {})}
 
 
 @pytest.fixture
@@ -162,7 +169,8 @@ def test_mismatch_then_fix_verifier_then_pass(pipeline):
     assert [o for st, o in stages(ctx, slot.id) if st == "verification"] == ["mismatch", "pass"]
     assert len(revs(ctx, slot.id)) == 1 and len(fake.writer.calls) == 1
     retry = fake.codegen.calls[1]
-    assert "The program adds the wrong numbers" in retry and "4217" not in retry
+    assert "The program adds the wrong numbers" not in retry and "4217" not in retry
+    assert CODEGEN_FAULTS["wrong_method"] in retry and "5000" in retry  # its own previous program and output
 
 
 def test_mismatch_then_revise_question_then_pass(pipeline):
@@ -188,6 +196,7 @@ def test_code_gen_limit_reached_needs_review_with_the_reason(pipeline):
     slot = go(ctx, pid)
     assert slot.status == "needs_review"
     assert slot.status_detail.startswith("code gen limit reached") and "Still wrong." in slot.status_detail
+    assert "verification mismatch" in slot.status_detail
     verification = [st for st in steps(ctx, slot.id) if st.stage == "verification"]
     assert [st.outcome for st in verification] == ["invalid", "mismatch"]
     assert "error" in verification[0].feedback
@@ -197,31 +206,43 @@ def test_code_gen_limit_reached_needs_review_with_the_reason(pipeline):
 
 
 class _DownClient:
-    def __init__(self, raises):
-        self.raises = raises
+    def __init__(self, error):
+        self.error = error
 
     def run(self, program):
-        if self.raises:
-            raise ConnectionError("refused")
-        return RunResult("error", None, "verifier service unavailable: 503")
+        raise self.error
 
 
-@pytest.mark.parametrize("raises", [False, True])
-def test_verifier_service_error_needs_review_and_the_job_succeeds(pipeline, raises):
+@pytest.mark.parametrize("error, reason", [
+    (VerifierUnavailable("verifier service unavailable: 503"), "verifier service unavailable: 503"),
+    (ConnectionError("refused"), "verifier service failed: ConnectionError"),
+])
+def test_verifier_outage_needs_review_with_the_reason_and_no_more_code_gen(pipeline, error, reason):
     ctx, pid, fake = pipeline()
-    ctx.verifier = _DownClient(raises)
-    fake.codegen, fake.reviewer = script(program(solved("numerical"))), script(review("pass"))
+    ctx.verifier = _DownClient(error)
+    fake.codegen = script(program(solved("numerical")))
+    fake.reviewer = script(review("fix_verifier", "The program could not run."))
     with ctx.session_factory.begin() as s:
         jid = enqueue(s, "generate_paper", pid, ctx.snapshot.snapshot_id).id
     assert run_once(ctx)
     with ctx.session_factory() as s:
         assert s.get(Job, jid).status == "done"
     (slot,) = slots(ctx, pid)
-    assert slot.status == "needs_review" and "unavailable" in slot.status_detail
+    assert slot.status == "needs_review" and reason in slot.status_detail
+    assert len(fake.codegen.calls) == 1
     (rev,) = revs(ctx, slot.id)
     assert rev.review["verification"]["status"] == "unavailable"
-    assert ("review", "pass") in stages(ctx, slot.id) and ("output", "released") not in stages(ctx, slot.id)
+    assert ("review", "fix_verifier") in stages(ctx, slot.id) and ("output", "released") not in stages(ctx, slot.id)
     assert {st.job_id for st in steps(ctx, slot.id)} == {jid}
+
+
+def test_program_output_never_claims_an_outage(pipeline):
+    ctx, pid, fake = pipeline()
+    spoof = "import sys\nsys.stderr.write('verifier service unavailable: 503')\nsys.exit(1)"
+    fake.codegen, fake.reviewer = script({"program": spoof}), script(review("pass"))
+    slot = go(ctx, pid)
+    assert [o for st, o in stages(ctx, slot.id) if st == "verification"] == ["invalid"]
+    assert slot.status == "needs_review" and "verification invalid" in slot.status_detail
 
 
 @pytest.mark.parametrize("verdict, status, writer_calls, codegen_calls", [
@@ -324,28 +345,57 @@ def test_computational_mcq_with_parts_is_verified_per_part(pipeline):
     assert first.outcome == "mismatch" and "part b" in first.feedback
 
 
+def _detail(prompt):
+    found = re.search(r'^  "detail": (".*"),?$', prompt, re.M)
+    return json.loads(found[1]) if found else None
+
+
+@pytest.mark.parametrize("parts", [False, True])
 @pytest.mark.parametrize("kind", ALL_KINDS)
-def test_code_gen_input_never_holds_the_answer_rubric_or_key(pipeline, kind):
-    ctx, pid, fake = pipeline(kind, parts=[1, 1])
-    reply = program(solved(kind, parts=True)) if kind in COMPUTATIONAL else {"checks": []}
-    fake.codegen = script(reply)
-    answers = [unit(kind, k, 1, "x")["answer"] for k in "ab"]
-    fake.reviewer = script(review("fix_verifier", f"The proposed answer is {answers[0]}; check the program."),
-                           review("pass"))
+def test_code_gen_input_never_holds_the_answer_rubric_or_key(pipeline, kind, parts):
+    ctx, pid, fake = pipeline(kind, parts=[1, 1] if parts else None)
+    if kind in COMPUTATIONAL:  # the first program is wrong in every part, so the comparison names the answers
+        wrong = (4117, 9033) if kind == "computational_mcq" else (WRONG, 9999)
+        fake.codegen = script(program(solved(kind, parts, *wrong)), program(solved(kind, parts)))
+    else:
+        fake.codegen = script({"checks": []})
+    answers = [unit(kind, k, 1, "x")["answer"] for k in ("ab" if parts else "a")]
+    quoted = []
+
+    def reviewer(user):
+        if quoted:
+            return json.dumps(review("pass"))
+        assert all(name in user for name in CODEGEN_FAULTS)
+        detail = _detail(user)
+        quoted.extend([*([detail] if detail else []), "the key is option 0", " ".join(answers[0].split()), "4217",
+                       "RUBRICSECRET a"])
+        return json.dumps(review("fix_verifier", *[f"Look again: {q}" for q in quoted], fault="misread_a_given_value"))
+
+    fake.reviewer = reviewer
     slot = go(ctx, pid)
     assert slot.status == "drafted"
     (rev,) = revs(ctx, slot.id)
-    expected = {"question": "Answer both parts.",
-                "parts": [{k: v for k, v in p.items() if k in ("label", "question", "options") and v is not None}
-                          for p in rev.content["parts"]]}
+    block = {k: v for k, v in rev.content.items() if k in ("question", "options") and v is not None}
+    if parts:
+        block = {"question": "Answer both parts.",
+                 "parts": [{k: v for k, v in p.items() if k in ("label", "question", "options") and v is not None}
+                           for p in rev.content["parts"]]}
+    normalised = [" ".join(a.split()) for a in answers]
+    secrets = [q for q in quoted if q != "4217" and q not in normalised]
+    if kind not in CHOICE:  # a choice question shows its options, the keyed one included, by design
+        secrets += ["4217", *answers, *normalised]
+    if kind in COMPUTATIONAL:
+        assert "the proposed answer is" in quoted[0] or "the key is option" in quoted[0]
     assert len(fake.codegen.calls) == 2
     for user in fake.codegen.calls:
-        assert json.dumps(expected, indent=2, ensure_ascii=False) in user
+        assert json.dumps(block, indent=2, ensure_ascii=False) in user
         assert "correct_option" not in user and "RUBRICSECRET" not in user and "See the parts." not in user
-        assert rev.content["parts"][0]["citations"][0] not in user and "[P:" not in user
-        if kind not in CHOICE:
-            assert not [a for a in answers if a in user]
-    assert "[withheld]" in fake.codegen.calls[1]
+        assert "Look again" not in user and "[P:" not in user
+        assert [s for s in secrets if s in user] == []
+    retry = fake.codegen.calls[1]
+    assert CODEGEN_FAULTS["misread_a_given_value"] in retry
+    if kind in COMPUTATIONAL:
+        assert json.dumps(program(solved(kind, parts, *wrong))["program"])[1:-1] in retry
 
 
 def test_writer_limit_dispute_escalates_to_the_reasoner_which_sees_the_program(pipeline):

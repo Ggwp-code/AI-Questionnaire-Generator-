@@ -3,8 +3,9 @@ import os
 import time
 
 import httpx
+import pytest
 
-from tribunal.verifier.client import HttpVerifier
+from tribunal.verifier.client import HttpVerifier, VerifierUnavailable
 from tribunal.verifier.runner import Limits, run_program
 
 LIMITS = Limits(cpu_seconds=2, wall_seconds=4, memory_mb=256, max_processes=64, max_file_bytes=65536, max_output_bytes=4096)
@@ -65,9 +66,8 @@ def test_http_verifier_maps_failures():
 
     for handler, expect in ((lambda r: httpx.Response(500), "500"), (boom, "ConnectError")):
         c = httpx.Client(transport=httpx.MockTransport(handler))
-        r = HttpVerifier("http://v", None, LIMITS, client=c).run("print(1)")
-        assert r.status == "error" and r.last_line is None
-        assert r.stderr_tail == f"verifier service unavailable: {expect}"
+        with pytest.raises(VerifierUnavailable, match=f"^verifier service unavailable: {expect}$"):
+            HttpVerifier("http://v", None, LIMITS, client=c).run("print(1)")
 
 
 def test_http_verifier_posts_program_and_token():
@@ -106,7 +106,13 @@ def _http(handler, url="http://v"):
     return HttpVerifier(url, None, LIMITS, client=httpx.Client(transport=httpx.MockTransport(handler))).run("p")
 
 
-def test_http_verifier_never_raises_and_validates_bodies():
+def _outage(handler, url="http://v"):
+    with pytest.raises(VerifierUnavailable) as exc:
+        _http(handler, url)
+    return str(exc.value)
+
+
+def test_http_verifier_raises_only_unavailable_and_validates_bodies():
     bad = [
         httpx.Response(200, json={"status": "weird", "last_line": None, "stderr_tail": ""}),
         httpx.Response(200, content=b"not json"),
@@ -115,10 +121,9 @@ def test_http_verifier_never_raises_and_validates_bodies():
         httpx.Response(200, json=["ok"]),
     ]
     for resp in bad:
-        r = _http(lambda req, resp=resp: resp)
-        assert r.status == "error" and r.stderr_tail == "verifier service unavailable: malformed response", resp
-    assert _http(lambda req: httpx.Response(200), url="not a url").status == "error"
-    assert _http(lambda req: httpx.Response(200), url="http://[bad").status == "error"
+        assert _outage(lambda req, resp=resp: resp) == "verifier service unavailable: malformed response", resp
+    assert _outage(lambda req: httpx.Response(200), url="not a url").startswith("verifier service unavailable:")
+    assert _outage(lambda req: httpx.Response(200), url="http://[bad").startswith("verifier service unavailable:")
 
 
 def _example_limits():
@@ -175,16 +180,21 @@ def test_core_dumps_are_disabled():
 
 
 def test_http_missing_key_and_deep_nesting_are_errors():
-    r = _http(lambda req: httpx.Response(200, json={"status": "ok", "stderr_tail": ""}))
-    assert r.status == "error" and r.stderr_tail == "verifier service unavailable: malformed response"
+    missing = _outage(lambda req: httpx.Response(200, json={"status": "ok", "stderr_tail": ""}))
+    assert missing == "verifier service unavailable: malformed response"
     deep = b"[" * 100000 + b"]" * 100000
-    r = _http(lambda req: httpx.Response(200, content=deep))
-    assert r.status == "error" and r.last_line is None
+    assert _outage(lambda req: httpx.Response(200, content=deep)) == "verifier service unavailable: malformed response"
 
 
 def test_invalid_url_raises_inside_httpx():
-    r = _http(lambda req: httpx.Response(200), url="http://\x00v")
-    assert r.status == "error" and r.stderr_tail.startswith("verifier service unavailable:")
+    assert _outage(lambda req: httpx.Response(200), url="http://\x00v").startswith("verifier service unavailable:")
+
+
+def test_program_error_output_is_a_result_not_an_outage():
+    # the service ran the program; whatever it printed is its result, never a service failure
+    body = {"status": "error", "last_line": None, "stderr_tail": "verifier service unavailable: 503"}
+    r = _http(lambda req: httpx.Response(200, json=body))
+    assert (r.status, r.last_line) == ("error", None)
 
 
 def test_last_line_written_just_before_exit_is_kept():

@@ -76,11 +76,11 @@ def test_example_question_formats_and_codegen_prompt(monkeypatch):
     from tribunal.generation.checks import SELECTABLE
 
     template = config.prompts[codegen.prompt]
-    _, program = render(template, computational=True, feedback="", question_block="Compute the area.")
-    _, checks = render(template, computational=False, feedback="- fix it", question_block="Compute the area.")
+    _, program = render(template, computational=True, previous="", question_block="Compute the area.")
+    _, checks = render(template, computational=False, previous='{"fault": "x"}', question_block="Compute the area.")
     assert program.rstrip().endswith("Compute the area.") and checks.rstrip().endswith("Compute the area.")
-    assert '{"program":' in program and '{"checks":' not in program and "- fix it" not in program
-    assert '{"checks":' in checks and "- fix it" in checks
+    assert '{"program":' in program and '{"checks":' not in program and '"fault"' not in program
+    assert '{"checks":' in checks and '{"fault": "x"}' in checks
     assert all(name in checks for name in SELECTABLE)
     assert config.generation.max_writer_rounds == config.generation.max_codegen_rounds == 2
 

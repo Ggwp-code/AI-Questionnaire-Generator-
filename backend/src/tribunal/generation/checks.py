@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from tribunal.generation.draft import NUMERICAL_ANSWER_TYPES, Draft, parse_number
 
 CHOICE_TYPES = frozenset({"mcq", "computational_mcq"})
+_TOKEN = re.compile(r"[\w.+-]+")  # candidate numbers in question text
 
 
 @dataclass
@@ -203,9 +204,32 @@ def _plain(fn: Callable[[Draft, SlotContext], _Found]) -> Check:
 
 
 def answer_not_in_question(d: Draft, ctx: SlotContext) -> list[str]:
-    # shortcut: answers under 4 characters are skipped, they match inside ordinary words
-    return [f"{u.prefix}answer is contained in the question" for u in _units(d, ctx)
-            if len(_norm(u.answer)) >= 4 and _norm(u.answer) in _norm(u.question)]
+    """No answer may appear, as whole tokens or as an equal number, anywhere a student reads: the stem, every part
+    question and the options (except for choice types, whose keyed option is an option by design)."""
+    shown = [d.question, *(p.question for p in d.parts or [])]
+    if ctx.question_type not in CHOICE_TYPES:
+        shown += [o for u in [d, *(d.parts or [])] for o in u.options or []]
+    text = _norm(" ".join(shown))
+    numbers = set()
+    for token in _TOKEN.findall(text):
+        try:
+            numbers.add(parse_number(token.rstrip(".")))
+        except ValueError:
+            pass
+    problems = []
+    for u in _units(d, ctx):
+        answer = _norm(u.answer)
+        if not answer:
+            continue
+        found = re.search(rf"(?<!\w){re.escape(answer)}(?!\w)", text) is not None
+        if not found:
+            try:
+                found = parse_number(answer) in numbers
+            except ValueError:
+                pass
+        if found:
+            problems.append(f"{u.prefix}answer is contained in the question")
+    return problems
 
 
 def answer_length_fits_marks(d: Draft, ctx: SlotContext) -> list[str]:

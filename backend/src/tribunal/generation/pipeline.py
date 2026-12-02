@@ -8,7 +8,7 @@ stage outcome is recorded as a PipelineStep and every write is fenced by owned_t
 
 from __future__ import annotations
 
-import re
+import json
 from collections import Counter
 from dataclasses import asdict
 from datetime import datetime
@@ -21,6 +21,7 @@ from tribunal.db.types import utcnow
 from tribunal.generation.calls import call_with_retries, reserve_tokens, settle_tokens
 from tribunal.generation.checks import CheckReport, SlotContext, run_checks
 from tribunal.generation.draft import (
+    CODEGEN_FAULTS,
     Draft,
     DraftInvalid,
     Review,
@@ -40,10 +41,11 @@ from tribunal.jobs.queue import ClaimedJob, owned_transaction
 from tribunal.retrieval.search import rank_passages, searchable_passages
 from tribunal.runtime_config import ConfigSnapshot, GenerationConfig, PromptTemplate
 from tribunal.textpolicy import TextPolicy
+from tribunal.verifier.client import VerifierUnavailable
 
 # A computational draft must not hand its answer to code gen through the question text.
 _LEAK_GUARD = ["answer_not_in_question"]
-_SERVICE_DOWN = "verifier service unavailable"  # HttpVerifier's stderr_tail when the service itself failed
+_FAULTS_BLOCK = ", ".join(CODEGEN_FAULTS)
 
 
 class _Stop(Exception):
@@ -65,12 +67,20 @@ def question_only(draft: Draft) -> dict:
                                      "parts": {"__all__": {"label", "question", "options"}}}, exclude_none=True)
 
 
-def _withheld(text: str, draft: Draft) -> str:
-    # shortcut: removes the proposed answers verbatim only, a paraphrase gets through (the reviewer prompt forbids
-    # one); move to a structured feedback field if reviewers leak answers in practice
-    for answer in {u.answer.strip() for u in [draft, *(draft.parts or [])]} - {""}:
-        text = re.sub(rf"(?<!\w){re.escape(answer)}(?!\w)", "[withheld]", text)
-    return text
+def _previous(reply: dict | None, why: str, verification: dict | None) -> dict:
+    """All code gen may see of its last attempt: its own reply, its program's own run and the fixed parse texts.
+    Never review text or the comparison detail: those were written with the proposed answer in view."""
+    if reply is None:
+        return {"reply_problem": why}  # fixed texts from _codegen_reply and parse_json_object
+    seen = {"reply": reply}
+    if verification and "run" in verification:
+        seen["run"] = verification["run"]
+        seen["output"] = verification["detail"] if verification["status"] == "invalid" else "parsed"
+    return seen
+
+
+def _join(*parts: str) -> str:
+    return "; ".join(p for p in parts if p)
 
 
 def _codegen_reply(text: str, computational: bool, policy: TextPolicy) -> dict:
@@ -91,11 +101,11 @@ def _verify(ctx: AppContext, program: str, draft: Draft, question_type: str, tol
     """Run the program in the verifier and compare; the record keeps the frontend's {status, detail} contract."""
     try:
         run = ctx.verifier.run(program)
-    except Exception as exc:  # a client that raises is a failing service: the slot needs a person, the job goes on
+    except VerifierUnavailable as exc:
+        return {"status": "unavailable", "detail": str(exc), "program": program}
+    except Exception as exc:  # any other client failure is the service's too: the slot needs a person, the job goes on
         return {"status": "unavailable", "detail": f"verifier service failed: {type(exc).__name__}", "program": program}
-    record = {"program": program, "run": asdict(run)}
-    if run.status == "error" and run.last_line is None and run.stderr_tail.startswith(_SERVICE_DOWN):
-        return {"status": "unavailable", "detail": run.stderr_tail, **record}
+    record = {"program": program, "run": asdict(run)}  # whatever the program printed is its result, never an outage
     try:
         verdict = compare(parse_verifier_output(run), draft, question_type, tolerance)
     except VerifierOutputInvalid as exc:
@@ -179,14 +189,15 @@ def run_pipeline(ctx: AppContext, snapshot: ConfigSnapshot, slot_id: str,
     sblock, pblock = slot_block(slot, cfg), passages_block(found.passages)
     sctx = slot_context(slot, g, {p.passage_id for p in found.passages})
 
-    def code_gen(draft: Draft, rev_id: str, feedback: str) -> tuple[dict | None, str, str]:
+    def code_gen(draft: Draft, rev_id: str, previous: dict | None) -> tuple[dict | None, str, str]:
         """(reply, outcome, why): outcome is ok, unsupported, invalid, unavailable or skipped (no codegen role)."""
         if codegen_role is None:
             why = "codegen role is missing from this configuration"
             step("codegen", "skipped", rev_id=rev_id, feedback=why)
             return None, "skipped", why
         template = cfg.prompts[codegen_role.prompt]
-        system, user = render(template, computational=computational, feedback=feedback,
+        system, user = render(template, computational=computational,
+                              previous=draft_block(previous) if previous else "",
                               question_block=draft_block(question_only(draft)))
         try:
             res, model = call("codegen", system, user)
@@ -210,18 +221,21 @@ def run_pipeline(ctx: AppContext, snapshot: ConfigSnapshot, slot_id: str,
         role = cfg.roles[role_name]
         template = cfg.prompts[role.prompt]
         system, user = render(template, slot_block=sblock, passages_block=pblock,
-                              draft_block=draft_block(draft.model_dump()), checks_block=draft_block(asdict(report)),
-                              verification_block=draft_block(verification) if verification else "")
+                              draft_block=draft_block(draft.model_dump()), checks_block=json.dumps(asdict(report)),
+                              verification_block=draft_block(verification) if verification else "",
+                              codegen_faults=_FAULTS_BLOCK)
         res = None
         try:
             res, _ = call(role_name, system, user)
             result = parse_review(res.text, policy)
         except (ProviderError, DraftInvalid) as exc:
             result = Review(verdict="faculty_review", reasons=[f"{role_name} unavailable: {exc}"])
+        fault = result.codegen_fault if result.verdict == "fix_verifier" else None
         saved = {"verdict": result.verdict, "reasons": result.reasons, "model": role.model,
-                 **({"disputed": disputed} if disputed else {})}
+                 **({"codegen_fault": fault} if fault else {}), **({"disputed": disputed} if disputed else {})}
         step("reasoner" if disputed else "review", result.verdict, rev_id=rev_id,
-             feedback="; ".join(result.reasons) or None, res=res, model=role.model, prompt=template, review=saved)
+             feedback=_join(fault and f"codegen fault: {fault}", *result.reasons) or None, res=res, model=role.model,
+             prompt=template, review=saved)
         return result
 
     def release(rev_id: str, detail: str | None) -> tuple[str, str | None]:
@@ -262,11 +276,11 @@ def run_pipeline(ctx: AppContext, snapshot: ConfigSnapshot, slot_id: str,
             notes = report.problems
             continue
 
-        feedback = ""
+        previous = None
         for codegen_round in range(1, g.max_codegen_rounds + 1):
-            reply, outcome, why = code_gen(draft, rev_id, feedback)
+            reply, outcome, why = code_gen(draft, rev_id, previous)
             if outcome == "invalid" and codegen_round < g.max_codegen_rounds:
-                feedback = f"- {why}"
+                previous = _previous(None, why, None)
                 continue
             verification = None
             if computational:
@@ -286,18 +300,23 @@ def run_pipeline(ctx: AppContext, snapshot: ConfigSnapshot, slot_id: str,
                 report = run_checks(draft, sctx, reply["checks"] if reply else [])
                 # without a codegen role a conceptual draft gets only the mandatory checks; a failing code gen caps it
                 passed = report.passed and outcome in ("ok", "skipped")
-                why_not = "; ".join(report.problems) or why
+                why_not = _join(*report.problems, why)
                 step("verification", "pass" if report.passed else "fail", rev_id=rev_id,
                      feedback="; ".join(report.problems) or None, review={"checks": asdict(report)})
             if not g.reviewer_enabled:
                 step("review", "skipped", rev_id=rev_id, feedback="review is disabled in this configuration")
                 return "needs_review", "review is disabled in this configuration" if passed else why_not
             verdict = review("reviewer", rev_id, draft, report, verification)
+            if verification and verification["status"] == "unavailable":
+                # the verifier or code gen is down: another program would not run either, so a person decides
+                return "needs_review", _join(why_not, *verdict.reasons)
             if verdict.verdict != "fix_verifier":
                 break
+            if outcome in ("unavailable", "skipped"):
+                return "needs_review", _join(why_not, *verdict.reasons)
             if codegen_round == g.max_codegen_rounds:
-                return "needs_review", "code gen limit reached: " + ("; ".join(verdict.reasons) or why_not)
-            feedback = "\n".join(f"- {_withheld(r, draft)}" for r in verdict.reasons) or "- the verifier is at fault"
+                return "needs_review", "code gen limit reached: " + _join(why_not, *verdict.reasons)
+            previous = {"fault": CODEGEN_FAULTS[verdict.codegen_fault], **_previous(reply, why, verification)}
 
         reasons = "; ".join(verdict.reasons) or None
         if verdict.verdict == "pass":

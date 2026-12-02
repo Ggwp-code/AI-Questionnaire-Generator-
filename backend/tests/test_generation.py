@@ -566,7 +566,7 @@ def test_verification_failures_and_bounded_repair(computational, fault, expected
     assert rev.review["verification"]["status"] == expected and rev.review["verdict"] == "pass"
     assert len(calls) == call_count
     if call_count == 2:
-        assert "Your previous reply had these problems" in calls[1] and "not valid JSON" in calls[1]
+        assert "Your previous reply did not work" in calls[1] and "not valid JSON" in calls[1]
 
 
 def test_verification_follows_structural_checks(computational):

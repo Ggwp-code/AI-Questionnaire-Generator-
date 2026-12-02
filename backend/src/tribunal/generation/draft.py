@@ -7,7 +7,7 @@ import re
 from fractions import Fraction
 from typing import Literal
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, model_validator
 
 from tribunal.errors import ValidationFailed
 from tribunal.textpolicy import TextPolicy
@@ -38,9 +38,34 @@ class Draft(BaseModel, extra="ignore"):
     correct_option: int | None = None
 
 
+# What review may tell code gen about a faulty verifier: a category, never free text (it has seen the answer).
+CODEGEN_FAULTS = {
+    "crashed": "the program crashed before printing its result",
+    "timed_out": "the program did not finish within the time limit",
+    "output_too_large": "the program printed more output than allowed",
+    "output_wrong_shape": "the last line the program printed was not the required JSON object",
+    "solved_a_different_question": "the program solved a different question from the one asked",
+    "misread_a_given_value": "the program misread a value given in the question",
+    "wrong_method": "the program used a method that does not answer this question",
+    "precision_or_rounding": "the program's precision or rounding does not suit the question",
+    "unsuitable_checks": "the chosen checks do not suit this question",
+    "other": "the reply is at fault in another way",
+}
+
+
 class Review(BaseModel, extra="ignore"):
     verdict: Literal["pass", "revise_question", "fix_verifier", "faculty_review"]
     reasons: list[str] = []
+    codegen_fault: str | None = None  # required with fix_verifier; the only thing code gen hears of the review
+
+    @model_validator(mode="after")
+    def _fault_category(self) -> Review:
+        if self.verdict == "fix_verifier":
+            if self.codegen_fault is None:
+                raise ValueError("codegen_fault is required when verdict is fix_verifier")
+            if self.codegen_fault not in CODEGEN_FAULTS:
+                self.codegen_fault = "other"
+        return self
 
 
 class DraftInvalid(ValidationFailed):

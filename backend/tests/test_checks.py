@@ -119,6 +119,40 @@ def test_answer_not_in_question():
     assert c(d, ctx(parts=[1, 1])) == ["part a answer is contained in the question"]
 
 
+def test_answer_not_in_question_searches_every_question_text():
+    c = CHECKS["answer_not_in_question"]
+    numeric = ctx(parts=[1, 1], question_type="numerical")
+    short = parted()
+    short.question = "Each box holds 4 apples."
+    short.parts[0].answer, short.parts[1].answer = "4", "12"
+    assert c(short, numeric) == ["part a answer is contained in the question"]  # short answer, shared stem
+    as_number = parted()
+    as_number.question = "Each box holds 4.0 apples."
+    as_number.parts[0].answer, as_number.parts[1].answer = "4", "12"
+    assert c(as_number, numeric) == ["part a answer is contained in the question"]
+    sibling = parted()
+    sibling.parts[0].answer, sibling.parts[1].answer = "4217", "9133"
+    sibling.parts[1].question = "Using 4217 from part a, add 4916."
+    assert c(sibling, numeric) == ["part a answer is contained in the question"]
+    inside = parted()
+    inside.question = "Box 14 holds 41 apples."
+    inside.parts[0].answer, inside.parts[1].answer = "4", "1"
+    assert c(inside, numeric) == []  # whole tokens only
+
+
+def test_answer_not_in_question_ignores_the_keyed_option():
+    c = CHECKS["answer_not_in_question"]
+    options = ["Gamma delta", "Alpha beta", "Kappa iota", "Sigma tau"]
+    assert c(mcq(answer="Alpha beta", options=options), ctx(question_type="mcq")) == []
+    choice = Draft(question="Pick both.", answer="", parts=[
+        part("a", options=["4217", "4117", "4317", "4417"], correct_option=0, answer="4217"),
+        part("b", options=["9033", "9133", "9233", "9333"], correct_option=1, answer="9133")])
+    assert c(choice, ctx(parts=[1, 1], question_type="computational_mcq")) == []
+    choice.parts[1].question = "Add 4217 to the result."
+    assert c(choice, ctx(parts=[1, 1], question_type="computational_mcq")) == [
+        "part a answer is contained in the question"]
+
+
 def test_answer_length_fits_marks():
     c = CHECKS["answer_length_fits_marks"]
     assert c(good(), ctx()) == []
