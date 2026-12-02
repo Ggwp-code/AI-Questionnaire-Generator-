@@ -141,6 +141,12 @@ class WordsPerMark(_Strict):
     min: PositiveFloat
     max: PositiveFloat
 
+    @model_validator(mode="after")
+    def _ordered(self) -> WordsPerMark:
+        if self.min > self.max:
+            raise ValueError("words_per_mark.min must not exceed max")
+        return self
+
 
 class GenerationConfig(_Strict):
     question_types: dict[str, QuestionTypeConfig]
@@ -153,7 +159,8 @@ class GenerationConfig(_Strict):
     numeric_relative_tolerance: PositiveFloat
     duplicate_similarity: float = Field(gt=0, le=1)
     placeholder_patterns: list[str]
-    words_per_mark: WordsPerMark
+    # None only in snapshots stored before this field existed (no length bound); the runtime file must set it
+    words_per_mark: WordsPerMark | None = None
 
 
 class ConcurrencyConfig(_Strict):
@@ -347,6 +354,8 @@ def load_runtime_config(path: str | Path) -> ConfigSnapshot:
 
     if resolved.get("verifier") is None:
         missing.append("verifier: Field required")
+    if (resolved.get("generation") or {}).get("words_per_mark") is None:
+        missing.append("generation.words_per_mark: Field required")
     if missing:
         raise ConfigurationError(missing)
     try:

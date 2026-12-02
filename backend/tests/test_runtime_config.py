@@ -112,3 +112,35 @@ def test_runtime_file_without_verifier_is_a_problem(tmp_path, test_env):
     with pytest.raises(ConfigurationError) as exc:
         load_runtime_config(p)
     assert any("verifier" in x for x in exc.value.problems)
+
+
+def test_words_per_mark_min_above_max_is_refused(snapshot):
+    from pydantic import ValidationError
+
+    from tribunal.runtime_config import snapshot_from_json
+
+    content = snapshot.as_json()
+    content["generation"]["words_per_mark"] = {"min": 200, "max": 5}
+    with pytest.raises(ValidationError):
+        snapshot_from_json(content)
+
+
+def test_snapshot_without_words_per_mark_loads(snapshot):
+    from tribunal.runtime_config import snapshot_from_json
+
+    content = snapshot.as_json()
+    content["generation"].pop("words_per_mark")
+    assert snapshot_from_json(content).config.generation.words_per_mark is None
+
+
+def test_runtime_file_without_words_per_mark_is_a_problem(tmp_path, test_env):
+    import yaml
+
+    raw = yaml.safe_load(test_env["runtime"].read_text())
+    raw["generation"].pop("words_per_mark")
+    p = tmp_path / "r.yaml"
+    raw["prompts"] = {k: {"file": str(test_env["runtime"].parent / v["file"])} for k, v in raw["prompts"].items()}
+    p.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ConfigurationError) as exc:
+        load_runtime_config(p)
+    assert any("words_per_mark" in x for x in exc.value.problems)
