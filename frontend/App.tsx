@@ -6,6 +6,7 @@ import DevSignIn from './components/faculty/DevSignIn';
 import ErrorNotice from './components/faculty/ErrorNotice';
 import SubjectsPage from './components/faculty/SubjectsPage';
 import SubjectPage from './components/faculty/SubjectPage';
+import PaperPage from './components/faculty/PaperPage';
 
 const App: React.FC = () => {
   const devMode = import.meta.env.VITE_AUTH_MODE === 'dev';
@@ -22,7 +23,7 @@ const App: React.FC = () => {
   let content: React.ReactNode;
   if (!signedIn) content = <DevSignIn onDone={() => setSignedIn(true)} />;
   else if (route.view === 'subject') content = <SubjectPage sid={route.sid} tab={route.tab} />;
-  else if (route.view === 'paper') content = <p className="text-ink/60">The paper page is not available yet.</p>;
+  else if (route.view === 'paper') content = <PaperPage pid={route.pid} />;
   else content = <SubjectsPage />;
 
   return (
