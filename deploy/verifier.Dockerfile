@@ -1,7 +1,9 @@
 # Verifier service: runs untrusted verifier programs. Build from the repository root:
 #   docker build -f deploy/verifier.Dockerfile -t tribunal-verifier .
-# Run with networking off, a read-only root and a size-capped /tmp:
-#   docker run --network none --read-only --tmpfs /tmp:rw,size=64m,mode=1777 -e VERIFIER_TOKEN tribunal-verifier
+# Run with networking off, a read-only root, a size-capped /tmp and a memory cap (the bound on all of a
+# run's memory, System V shared memory included); VERIFIER_TOKEN is required:
+#   docker run --network none --read-only --memory 2g --tmpfs /tmp:rw,size=64m,mode=1777 \
+#     -e VERIFIER_TOKEN tribunal-verifier
 FROM python:3.12-slim
 
 # tini (PID 1) reaps killed programs, whose zombies would otherwise count against RLIMIT_NPROC.

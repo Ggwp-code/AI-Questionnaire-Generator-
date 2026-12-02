@@ -31,7 +31,7 @@ jobs:
       - run: pip install -e "backend[dev]"
       - run: docker build -f deploy/verifier.Dockerfile -t tribunal-verifier .
       - run: >-
-          docker run -d --name verifier --network none --read-only
+          docker run -d --name verifier --network none --read-only --memory 2g
           --tmpfs /tmp:rw,size=64m,mode=1777 -e VERIFIER_TOKEN tribunal-verifier
       # With --network none the service is reachable only inside the container's network
       # namespace, so the tests run there (as the runner user) and call it on loopback.
@@ -40,6 +40,14 @@ jobs:
           pid=$(docker inspect -f '{{.State.Pid}}' verifier)
           sudo nsenter --target "$pid" --net --setuid "$(id -u)" --setgid "$(id -g)" \
             env TRIBUNAL_VERIFIER_IMAGE_URL=http://127.0.0.1:8080 VERIFIER_TOKEN="$VERIFIER_TOKEN" \
-            "$(command -v python)" -m pytest backend/tests/verifier_isolation -rA
+            "$(command -v python)" -m pytest backend/tests/verifier_isolation -rA --junit-xml=isolation.xml
+      # These tests are the only check on the image's isolation: a skip is a failure.
+      - name: No isolation test was skipped
+        run: |
+          python - <<'EOF'
+          import xml.etree.ElementTree as ET
+          suite = ET.parse("isolation.xml").getroot()[0]
+          assert int(suite.get("tests")) > 0 and suite.get("skipped") == "0", dict(suite.attrib)
+          EOF
       - if: always()
         run: docker logs verifier

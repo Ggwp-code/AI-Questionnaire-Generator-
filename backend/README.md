@@ -96,29 +96,36 @@ Verifier service
 
 Verifier programs run in a separate service built from deploy/verifier.Dockerfile: python:3.12-slim
 with pinned numpy and sympy, tini and two files (runner.py, service.py); no secrets. Build it from
-the repository root and run it with networking off, a read-only root and a size-capped /tmp:
+the repository root and run it with networking off, a read-only root, a size-capped /tmp and a
+memory cap:
 
     docker build -f deploy/verifier.Dockerfile -t tribunal-verifier .
-    docker run --network none --read-only --tmpfs /tmp:rw,size=64m,mode=1777 \
+    docker run --network none --read-only --memory 2g --tmpfs /tmp:rw,size=64m,mode=1777 \
         -e VERIFIER_TOKEN tribunal-verifier
+
+The memory cap bounds everything a run holds at once: RLIMIT_AS limits each process, but not System V
+shared memory a program has detached. On Cloudflare the container's instance size plays this role.
 
 The service (python -m tribunal.verifier.service, port 8080) has one route, POST /run, with body
 {"program": "...", "limits": {...}} (program at most 64 KB). It answers 200 with status, last_line
-and stderr_tail; 400 for a bad body; 401 without the bearer token VERIFIER_TOKEN (when that is set);
-404 otherwise. It clamps every limit to its own maximums, VERIFIER_MAX_CPU_SECONDS,
+and stderr_tail; 400 for a bad body; 401 without the bearer token VERIFIER_TOKEN; 404 otherwise. The
+service refuses to start without VERIFIER_TOKEN, since otherwise a program could queue further runs
+through loopback. It clamps every limit to its own maximums, VERIFIER_MAX_CPU_SECONDS,
 VERIFIER_MAX_WALL_SECONDS, VERIFIER_MAX_MEMORY_MB, VERIFIER_MAX_PROCESSES, VERIFIER_MAX_FILE_BYTES
 and VERIFIER_MAX_OUTPUT_BYTES, which default to the verifier section of config/runtime.example.yaml.
 
 The service starts as root only to run each program as the unprivileged sandbox user (no login
 shell, no home; HOME is the run directory under /tmp), so a program cannot read the service's
 environment, signal it or reach another run. It runs one program at a time: concurrent requests
-wait their turn, up to the caller's own timeout. After each run it kills every process of the
-sandbox user and removes what that user left in /tmp and /dev/shm; tini reaps the killed processes.
+wait their turn, up to the caller's own timeout. After each run, before the run directory is
+removed, it kills every process of the sandbox user and removes every System V IPC object and what
+that user left in /tmp, /dev/shm and /dev/mqueue; tini reaps the killed processes. If a process is
+still alive after a few seconds of SIGKILL, the service exits so the container restarts.
 
 With --network none the service is reachable only inside the container's network namespace. The CI
 job verifier-image enters it with nsenter to run tests/verifier_isolation, which skip unless
-TRIBUNAL_VERIFIER_IMAGE_URL is set. For development, VERIFIER_MODE=subprocess runs the same runner
-next to the worker, without the sandbox user.
+TRIBUNAL_VERIFIER_IMAGE_URL is set; the job fails if any of them is skipped. For development,
+VERIFIER_MODE=subprocess runs the same runner next to the worker, without the sandbox user.
 
 Job code takes verifier limits from AppContext.verifier, never from a stored paper snapshot's
 verifier section, which is None for snapshots taken before that section existed.

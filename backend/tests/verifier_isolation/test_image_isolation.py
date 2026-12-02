@@ -21,19 +21,27 @@ pytestmark = pytest.mark.skipif(not URL, reason="TRIBUNAL_VERIFIER_IMAGE_URL is 
 EXAMPLE_LIMITS = yaml.safe_load((Path(__file__).parents[2] / "config" / "runtime.example.yaml").read_text())["verifier"]
 SMALL = dict(EXAMPLE_LIMITS, cpu_seconds=2, wall_seconds=5, memory_mb=256)
 
-# Lists the live processes of the program's own uid other than itself.
+# Lists the live processes of the program's own uid other than itself. A process is live while any
+# of its threads is: the leader reads Z once its own thread exits even though others still run.
 OWN_PROCESSES = """
 import json, os
+def state(path):
+    try:
+        with open(path, errors="replace") as f:
+            return f.read().split("State:\\t")[1][0]
+    except (OSError, IndexError):
+        return "X"
 others = []
 for pid in os.listdir("/proc"):
     if not pid.isdigit() or int(pid) == os.getpid():
         continue
     try:
-        with open(f"/proc/{pid}/status") as f:
-            status = f.read()
+        with open(f"/proc/{pid}/status", errors="replace") as f:
+            uid = f.read().split("Uid:\\t")[1].split()[0]
+        tids = os.listdir(f"/proc/{pid}/task")
     except OSError:
         continue
-    if "State:\\tZ" not in status and status.split("Uid:\\t")[1].split()[0] == str(os.getuid()):
+    if uid == str(os.getuid()) and any(state(f"/proc/{pid}/task/{t}/status") not in "ZX" for t in tids):
         others.append(int(pid))
 print(json.dumps({"answer": others}))
 """
@@ -151,20 +159,52 @@ print(json.dumps({"answer": {"own": write("own.txt"), **{p: write(p) for p in pa
 
 
 def test_files_left_in_tmp_are_removed_after_the_run():
+    left = ["/tmp/leftover", "/dev/shm/leftover"]
     assert answer("""
 import json
+written = []
 for path in ("/tmp/leftover", "/dev/shm/leftover"):
     try:
         with open(path, "w") as f:
             f.write("x")
+        written.append(path)
     except OSError:
         pass
-print(json.dumps({"answer": "written"}))
-""") == "written"
+print(json.dumps({"answer": written}))
+""") == left
+    assert answer(f"""
+import json, os
+print(json.dumps({{"answer": [p for p in {left!r} if os.path.exists(p)]}}))
+""") == []
+
+
+def test_ipc_objects_do_not_survive_the_run():
+    created = answer("""
+import ctypes, json, os
+libc = ctypes.CDLL(None, use_errno=True)
+libc.shmget.argtypes = [ctypes.c_int, ctypes.c_size_t, ctypes.c_int]
+libc.shmat.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+libc.shmat.restype = ctypes.c_void_p
+size = 64 * 1024 * 1024
+shmid = libc.shmget(0, size, 0o1600)  # IPC_PRIVATE, IPC_CREAT | 0600
+addr = libc.shmat(shmid, None, 0)
+assert shmid >= 0 and addr not in (None, 2 ** 64 - 1), ctypes.get_errno()
+ctypes.memset(addr, 1, size)  # touched, then detached: the memory stays with the segment
+libc.shmdt(ctypes.c_void_p(addr))
+queue = libc.mq_open(b"/leftover", os.O_CREAT | os.O_RDWR, 0o600, None)
+print(json.dumps({"answer": {"shm": shmid, "msg": libc.msgget(0, 0o1600), "sem": libc.semget(0, 1, 0o1600),
+                             "mqueue": queue}}))
+""")
+    assert min(created.values()) >= 0, created
     assert answer("""
 import json, os
-print(json.dumps({"answer": [p for p in ("/tmp/leftover", "/dev/shm/leftover") if os.path.exists(p)]}))
-""") == []
+left = {}
+for kind in ("shm", "msg", "sem"):
+    with open(f"/proc/sysvipc/{kind}") as f:
+        left[kind] = f.read().splitlines()[1:]
+left["mqueue"] = os.listdir("/dev/mqueue") if os.path.isdir("/dev/mqueue") else []
+print(json.dumps({"answer": left}))
+""") == {"shm": [], "msg": [], "sem": [], "mqueue": []}
 
 
 def test_escaped_processes_do_not_survive_the_run():
@@ -174,6 +214,20 @@ if os.fork() == 0:
     os.setsid()
     if os.fork() == 0:
         time.sleep(300)
+    os._exit(0)
+print(json.dumps({"answer": "started"}))
+""") == "started"
+    assert answer(OWN_PROCESSES) == []
+
+
+def test_process_whose_main_thread_exited_does_not_survive_the_run():
+    assert answer("""
+import ctypes, json, os, platform, threading, time
+if os.fork() == 0:
+    os.setsid()
+    if os.fork() == 0:
+        threading.Thread(target=time.sleep, args=(300,)).start()
+        ctypes.CDLL(None).syscall({"x86_64": 60, "aarch64": 93}[platform.machine()], 0)  # SYS_exit: this thread only
     os._exit(0)
 print(json.dumps({"answer": "started"}))
 """) == "started"

@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -62,18 +63,26 @@ def _kill_group(proc: subprocess.Popen) -> None:
 
 
 def run_program(
-    program: str, limits: Limits, python: str = sys.executable, user: tuple[int, int] | None = None
+    program: str,
+    limits: Limits,
+    python: str = sys.executable,
+    user: tuple[int, int] | None = None,
+    after_run: Callable[[], None] | None = None,
 ) -> RunResult:
-    """`user` is (uid, gid) to run the program as; switching needs root (the verifier service)."""
+    """`user` is (uid, gid) to run the program as; switching needs root (the verifier service).
+    `after_run` is called once the program's process group is dead, before its directory is removed."""
     workdir = tempfile.mkdtemp(prefix="verifier-")
     try:
-        if user:
-            os.chown(workdir, *user)
+        path = os.path.join(workdir, "program.py")
         try:
-            with open(os.path.join(workdir, "program.py"), "w", encoding="utf-8") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write(program)
         except UnicodeEncodeError:
             return RunResult("error", None, "program text is not valid UTF-8")
+        if user:
+            # Only once the program is written: the sandbox user never owns the directory before.
+            for owned in (workdir, path):
+                os.chown(owned, *user)
         try:
             proc = subprocess.Popen(
                 [python, "-I", "program.py"],
@@ -143,4 +152,6 @@ def run_program(
         last = next((ln for ln in reversed(lines) if ln.strip()), None) if status == "ok" else None
         return RunResult(status, last, stderr_tail)  # type: ignore[arg-type]
     finally:
+        if after_run:
+            after_run()
         shutil.rmtree(workdir, ignore_errors=True)

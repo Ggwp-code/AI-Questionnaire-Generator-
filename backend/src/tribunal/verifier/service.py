@@ -9,12 +9,15 @@ in the listen queue, bounded by the caller's own timeout.
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import functools
 import hmac
 import json
 import os
 import pwd
 import shutil
 import signal
+import sys
 import tempfile
 import time
 from dataclasses import asdict
@@ -23,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from tribunal.verifier.runner import Limits, run_program
 
 SANDBOX_USER = "sandbox"
+KILL_DEADLINE_SECONDS = 5
 MAX_PROGRAM_BYTES = 64 * 1024
 MAX_BODY_BYTES = 8 * MAX_PROGRAM_BYTES  # JSON escapes can make program text up to six times longer
 # Equal to the verifier section of config/runtime.example.yaml.
@@ -56,32 +60,76 @@ def _clamped(requested: object, caps: dict[str, int]) -> Limits | None:
     return Limits(**values)
 
 
+def _status(path: str) -> dict[str, str]:
+    # errors="replace": a program can give itself a name that is not UTF-8.
+    with open(path, errors="replace") as f:
+        return dict(line.split(":\t", 1) for line in f.read().split("\n") if ":\t" in line)
+
+
+def _live(task_status: str) -> bool:
+    try:
+        return _status(task_status).get("State", "Z")[:1] not in "ZX"
+    except OSError:
+        return False  # gone
+
+
 def _sandbox_pids(uid: int) -> list[int]:
-    """Live processes with `uid` among their user ids; a zombie holds nothing and init reaps it."""
+    """Live processes with `uid` among their user ids. A process is live while any of its threads
+    is: the leader reads Z once its own thread exits even though other threads still run."""
     pids = []
     for name in os.listdir("/proc"):
         if not name.isdigit():
             continue
         try:
-            # errors="replace": a program can give itself a name that is not UTF-8.
-            with open(f"/proc/{name}/status", errors="replace") as f:
-                fields = dict(line.split(":\t", 1) for line in f.read().split("\n") if ":\t" in line)
+            if str(uid) not in _status(f"/proc/{name}/status").get("Uid", "").split():
+                continue
+            tids = os.listdir(f"/proc/{name}/task")
         except OSError:
             continue  # exited meanwhile
-        if fields.get("State", "Z")[:1] not in "ZX" and str(uid) in fields.get("Uid", "").split():
+        if any(_live(f"/proc/{name}/task/{tid}/status") for tid in tids):
             pids.append(int(name))
     return pids
 
 
+def _remove_ipc(uid: int) -> None:
+    """Remove every System V IPC object; the service creates none. IPC_RMID needs the creator's uid
+    or CAP_SYS_ADMIN, which a container lacks, so this acts as the sandbox user for the call."""
+    ids = {}
+    for kind in ("shm", "msg", "sem"):
+        try:
+            with open(f"/proc/sysvipc/{kind}") as f:
+                ids[kind] = [int(line.split()[1]) for line in f.read().splitlines()[1:]]
+        except FileNotFoundError:
+            ids[kind] = []
+    libc = ctypes.CDLL(None)
+    ipc_rmid = 0
+    os.seteuid(uid)
+    try:
+        for shmid in ids["shm"]:
+            libc.shmctl(shmid, ipc_rmid, None)
+        for msqid in ids["msg"]:
+            libc.msgctl(msqid, ipc_rmid, None)
+        for semid in ids["sem"]:
+            libc.semctl(semid, 0, ipc_rmid)
+    finally:
+        os.seteuid(0)
+
+
 def _clear_sandbox(uid: int) -> None:
     """Kill every process of the sandbox uid (setsid and double-fork escapes included), then remove
-    what it left in the shared temporary directories."""
+    the IPC objects and the files it left behind. Runs before the run directory is removed."""
+    deadline = time.monotonic() + KILL_DEADLINE_SECONDS
     while pids := _sandbox_pids(uid):
+        if time.monotonic() > deadline:
+            # Fail closed: the container restarts rather than let a survivor meet the next program.
+            print(f"verifier: sandbox processes {pids} survived SIGKILL; exiting", file=sys.stderr, flush=True)
+            os._exit(1)
         for pid in pids:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGKILL)
         time.sleep(0.01)
-    for top in (tempfile.gettempdir(), "/dev/shm"):
+    _remove_ipc(uid)
+    for top in (tempfile.gettempdir(), "/dev/shm", "/dev/mqueue"):
         with contextlib.suppress(FileNotFoundError):
             for entry in os.scandir(top):
                 if entry.stat(follow_symlinks=False).st_uid != uid:
@@ -128,11 +176,9 @@ class _Handler(BaseHTTPRequestHandler):
             or limits is None
         ):
             return self.send_error(400)
-        try:
-            result = run_program(program, limits, user=self.server.sandbox)
-        finally:
-            if self.server.sandbox:
-                _clear_sandbox(self.server.sandbox[0])
+        sandbox = self.server.sandbox
+        cleanup = functools.partial(_clear_sandbox, sandbox[0]) if sandbox else None
+        result = run_program(program, limits, user=sandbox, after_run=cleanup)
         payload = json.dumps(asdict(result)).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -153,6 +199,9 @@ class VerifierServer(HTTPServer):
 
 
 def main() -> None:
+    if not os.environ.get("VERIFIER_TOKEN"):
+        # Without it, a program could queue further runs through loopback.
+        raise SystemExit("VERIFIER_TOKEN must be set: the verifier service refuses unauthenticated callers")
     if os.geteuid() != 0:
         raise SystemExit("the verifier service starts as root to run each program as the sandbox user")
     user = pwd.getpwnam(SANDBOX_USER)

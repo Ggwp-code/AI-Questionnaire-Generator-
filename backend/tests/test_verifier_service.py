@@ -1,6 +1,10 @@
+import glob
 import json
 import os
+import platform
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -10,12 +14,13 @@ import pytest
 import yaml
 from pydantic import SecretStr
 
-from tribunal.verifier import service
+from tribunal.verifier import runner, service
 from tribunal.verifier.client import HttpVerifier
-from tribunal.verifier.runner import Limits
+from tribunal.verifier.runner import Limits, run_program
 
 LIMITS = Limits(cpu_seconds=2, wall_seconds=4, memory_mb=256, max_processes=64, max_file_bytes=65536, max_output_bytes=4096)
 EXAMPLE = Path(__file__).parents[1] / "config" / "runtime.example.yaml"
+SYS_EXIT = {"x86_64": 60, "aarch64": 93}.get(platform.machine())  # exits the calling thread only
 MAX_ENV = {
     "cpu_seconds": "VERIFIER_MAX_CPU_SECONDS",
     "wall_seconds": "VERIFIER_MAX_WALL_SECONDS",
@@ -134,3 +139,73 @@ def test_sandbox_scan_lists_live_processes_of_the_uid_only():
     finally:
         proc.kill()
         proc.wait()
+
+
+def _leader_state(pid: int) -> str:
+    with open(f"/proc/{pid}/status") as f:
+        return f.read().split("State:\t")[1][0]
+
+
+@pytest.mark.skipif(SYS_EXIT is None, reason="exit syscall number unknown for this machine")
+def test_sandbox_scan_lists_a_process_whose_main_thread_exited():
+    # The leader reads Z once its own thread exits, while another thread keeps the process running.
+    program = (
+        "import ctypes, threading, time\n"
+        "threading.Thread(target=time.sleep, args=(30,)).start()\n"
+        f"ctypes.CDLL(None).syscall({SYS_EXIT}, 0)\n"
+    )
+    proc = subprocess.Popen([sys.executable, "-c", program])
+    try:
+        deadline = time.monotonic() + 5
+        while _leader_state(proc.pid) != "Z" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert _leader_state(proc.pid) == "Z"
+        assert proc.pid in service._sandbox_pids(os.getuid())
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_cleanup_fails_closed_when_a_process_will_not_die():
+    code = (
+        "from tribunal.verifier import service\n"
+        "service.KILL_DEADLINE_SECONDS = 0.2\n"
+        "service._sandbox_pids = lambda uid: [2 ** 22 + 1]\n"  # beyond pid_max: SIGKILL never removes it
+        "service._clear_sandbox(2 ** 22 + 1)\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10)
+    assert r.returncode == 1 and "survived SIGKILL" in r.stderr
+
+
+@pytest.mark.parametrize("token", [None, ""])
+def test_service_refuses_to_start_without_a_token(token):
+    env = {k: v for k, v in os.environ.items() if k != "VERIFIER_TOKEN"}
+    if token is not None:
+        env["VERIFIER_TOKEN"] = token
+    r = subprocess.run([sys.executable, "-m", "tribunal.verifier.service"], env=env, capture_output=True, text=True,
+                       timeout=10)
+    assert r.returncode != 0 and "VERIFIER_TOKEN" in r.stderr
+
+
+def test_program_is_written_before_the_sandbox_user_owns_the_directory(monkeypatch):
+    program_present = []
+
+    def chown(path, uid, gid):
+        if os.path.isdir(path):
+            program_present.append(os.path.isfile(os.path.join(path, "program.py")))
+
+    monkeypatch.setattr(runner.os, "chown", chown)
+    # Without root the switch to the user fails (an error result); only the order matters here.
+    run_program("print('{}')\n", LIMITS, user=(os.getuid(), os.getgid()))
+    assert program_present == [True]
+
+
+def test_after_run_comes_before_the_run_directory_is_removed():
+    seen = []
+    r = run_program(
+        "import json, os\nprint(json.dumps(os.getcwd()))\n",
+        LIMITS,
+        after_run=lambda: seen.extend(glob.glob(os.path.join(tempfile.gettempdir(), "verifier-*"))),
+    )
+    cwd = json.loads(r.last_line)
+    assert cwd in seen and not os.path.exists(cwd)
