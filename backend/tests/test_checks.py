@@ -59,6 +59,10 @@ def test_parts_complete():
     d = parted()
     d.parts[1].label = "A"
     assert "part label A is repeated" in c(d, ctx(parts=[1, 1]))
+    assert "expected 0 parts, got 2" in c(parted(), ctx())  # a slot without parts takes no parts
+    d = parted()
+    d.parts[0].label = "x" * 11
+    assert c(d, ctx(parts=[1, 1])) == ["part 1 label is longer than 10 characters"]
 
 
 def test_numerical_answers_are_plain_numbers():
@@ -78,8 +82,12 @@ def test_citations_in_evidence():
     assert c(good(citations=["zz"]), ctx()) == ["citation 'zz' is not one of the supplied passages"]
     d = parted()
     d.parts[0].citations = ["zz"]
-    assert c(d, ctx(parts=[1, 1])) == ["citation 'zz' is not one of the supplied passages"]
+    assert c(d, ctx(parts=[1, 1])) == ["part a: citation 'zz' is not one of the supplied passages"]
     assert c(parted(), ctx(parts=[1, 1])) == []
+    assert c(parted(citations=["zz"]), ctx(parts=[1, 1])) == ["citation 'zz' is not one of the supplied passages"]
+    d = parted()
+    d.parts[1].citations = []
+    assert c(d, ctx(parts=[1, 1])) == ["part b: no citations"]
 
 
 def test_no_placeholders():
@@ -134,6 +142,10 @@ def test_answer_not_in_question_searches_every_question_text():
     inside.question = "Crate 14217 holds 42170 apples."
     inside.parts[0].answer, inside.parts[1].answer = "4217", "9133"
     assert c(inside, numeric) == []  # whole tokens only
+    label = parted()
+    label.parts[0].answer, label.parts[1].answer = "4217", "9133"
+    label.parts[1].label = "9133"  # labels reach code gen too
+    assert c(label, numeric) == ["part 9133 answer is contained in the question"]
 
 
 def test_answer_not_in_question_allows_answers_that_equal_given_values():

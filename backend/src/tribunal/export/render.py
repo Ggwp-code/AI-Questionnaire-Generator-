@@ -22,6 +22,8 @@ def _resolve(session: Session, ids: list[str]) -> list[dict]:
     out = []
     for pid in ids:
         p = session.get(Passage, pid)
+        if p is None:  # export_problems vets citations; never dereference a passage that is gone
+            raise ExportBlocked("Paper cannot be exported", details=[f"passage {pid} no longer exists"])
         doc = session.get(Document, p.document_id)
         out.append({"passage_id": pid, "document": doc.filename, "page": p.page_number,
                     "url": f"/api/documents/{p.document_id}/file#page={p.page_number}"})

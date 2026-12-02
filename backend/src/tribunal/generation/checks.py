@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from tribunal.generation.draft import NUMERICAL_ANSWER_TYPES, Draft, parse_number
 
 CHOICE_TYPES = frozenset({"mcq", "computational_mcq"})
+MAX_LABEL_CHARS = 10
 
 
 @dataclass
@@ -88,18 +89,19 @@ def _parts_complete(d: Draft, ctx: SlotContext) -> _Found:
     found = []
     if not d.question.strip():
         found.append((-1, "question is blank"))
-    if ctx.parts:
-        got = d.parts or []
-        if len(got) != len(ctx.parts):
-            found.append((-1, f"expected {len(ctx.parts)} parts, got {len(got)}"))
-        seen: set[str] = set()
-        for i, p in enumerate(got, 1):
-            label = p.label.strip()
-            if not label:
-                found.append((-1, f"part {i} label is blank"))
-            elif label.casefold() in seen:
-                found.append((-1, f"part label {label} is repeated"))
-            seen.add(label.casefold())
+    got = d.parts or []
+    if len(got) != len(ctx.parts or []):  # a slot without parts takes none: _units would not check them
+        found.append((-1, f"expected {len(ctx.parts or [])} parts, got {len(got)}"))
+    seen: set[str] = set()
+    for i, p in enumerate(got, 1):
+        label = p.label.strip()
+        if not label:
+            found.append((-1, f"part {i} label is blank"))
+        elif len(label) > MAX_LABEL_CHARS:
+            found.append((-1, f"part {i} label is longer than {MAX_LABEL_CHARS} characters"))
+        elif label.casefold() in seen:
+            found.append((-1, f"part label {label} is repeated"))
+        seen.add(label.casefold())
     for i, u in enumerate(_units(d, ctx)):
         if not u.answer.strip():
             found.append((i, f"{u.prefix}answer is blank"))
@@ -112,11 +114,13 @@ def _parts_complete(d: Draft, ctx: SlotContext) -> _Found:
 
 
 def _citations_in_evidence(d: Draft, ctx: SlotContext) -> _Found:
-    found = []
+    # with parts the stem's own citations are optional but must be evidence too
+    found = [(-1, f"citation '{c}' is not one of the supplied passages")
+             for c in (d.citations if ctx.parts else []) if c not in ctx.passage_ids]
     for i, u in enumerate(_units(d, ctx)):
-        if not u.citations and not ctx.parts:
-            found.append((i, "no citations"))
-        found += [(i, f"citation '{c}' is not one of the supplied passages")
+        if not u.citations:
+            found.append((i, u.tag + "no citations"))
+        found += [(i, f"{u.tag}citation '{c}' is not one of the supplied passages")
                   for c in u.citations if c not in ctx.passage_ids]
     return found
 
@@ -205,7 +209,7 @@ def _plain(fn: Callable[[Draft, SlotContext], _Found]) -> Check:
 def answer_not_in_question(d: Draft, ctx: SlotContext) -> list[str]:
     """No answer may appear, as whole tokens, anywhere a student reads: the stem, every part question and the
     options (except for choice types, whose keyed option is an option by design)."""
-    shown = [d.question, *(p.question for p in d.parts or [])]
+    shown = [d.question, *(t for p in d.parts or [] for t in (p.label, p.question))]
     if ctx.question_type not in CHOICE_TYPES:
         shown += [o for u in [d, *(d.parts or [])] for o in u.options or []]
     text = _norm(" ".join(shown))

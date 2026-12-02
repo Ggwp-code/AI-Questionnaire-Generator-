@@ -217,7 +217,8 @@ def edit_slot(pid: str, n: int, body: EditIn, user: User = Depends(current_user)
     allowed = set(session.scalars(
         select(Passage.id).join(Document, Document.id == Passage.document_id)
         .where(Document.id.in_(paper.document_ids), Passage.extraction_version == Document.extraction_version)))
-    allowed |= set(current.content.get("citations", [])) if current else set()
+    if current:
+        allowed |= {c for u in [current.content, *(current.content.get("parts") or [])] for c in u.get("citations", [])}
     problems = check_draft(
         draft, marks=slot.marks, question_type=slot.question_type, passage_ids=allowed,
         placeholder_patterns=g.placeholder_patterns, mcq_option_count=g.mcq_option_count,

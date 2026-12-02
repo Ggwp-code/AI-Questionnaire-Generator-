@@ -12,7 +12,7 @@ from tribunal.context import build_context
 from tribunal.db.models import Document, Paper, PaperTemplate, Passage, Revision, Slot, Topic, User
 from tribunal.errors import ValidationFailed
 from tribunal.export.checks import ExportBlocked
-from tribunal.export.render import build_export, render_pdf
+from tribunal.export.render import _resolve, build_export, render_pdf
 from tribunal.generation.blueprint import expand_blueprint, parse_template_spec
 from tribunal.generation.papers import run_paper
 from tribunal.generation.providers.stub import StubProvider
@@ -243,12 +243,12 @@ def test_build_export_reads_revisions_once(ex, monkeypatch):
 
 def test_export_renders_parts(ex):
     ctx, pid, _ = ex
-    parts = [{"label": "a", "question": "First part?", "answer": "Ans one", "citations": [],
+    _, passage = _real_citation(ctx, pid)
+    parts = [{"label": "a", "question": "First part?", "answer": "Ans one", "citations": [passage],
               "rubric": [{"criterion": "crit one", "marks": 1}]},
-             {"label": "b", "question": "Second part?", "answer": "Ans two", "citations": [],
+             {"label": "b", "question": "Second part?", "answer": "Ans two", "citations": [passage],
               "rubric": [{"criterion": "crit two", "marks": 1}]}]
-    set_content(ctx, pid, 1, parts=parts)
-    approve(ctx, pid)
+    _with_parts(ctx, pid, parts)
     q = export(ctx, pid, "paper")["sections"][0]["questions"][0]
     assert [p["question"] for p in q["parts"]] == ["First part?", "Second part?"]
     assert all("answer" not in p and "rubric" not in p for p in q["parts"])
@@ -273,7 +273,9 @@ def _with_parts(ctx, pid, parts, **top):
 
 def test_parts_slot_without_top_level_answer_exports(ex):
     ctx, pid, _ = ex
-    _with_parts(ctx, pid, [_part("a", "one"), _part("b", "two")], answer="", rubric=[], citations=[])
+    _, passage = _real_citation(ctx, pid)
+    _with_parts(ctx, pid, [_part("a", "one", citations=[passage]), _part("b", "two", citations=[passage])],
+                answer="", rubric=[], citations=[])
     assert export(ctx, pid, "key")["sections"][0]["questions"][0]["parts"][0]["answer"] == "Ans one"
 
 
@@ -299,7 +301,7 @@ def test_key_part_citations_follow_setting(ex, on):
     ctx, pid, doc = ex
     object.__setattr__(ctx.snapshot.config.export, "include_citations_in_answer_key", on)  # frozen; ctx is per-test
     _, passage = _real_citation(ctx, pid)
-    _with_parts(ctx, pid, [_part("a", "one", citations=[passage]), _part("b", "two")])
+    _with_parts(ctx, pid, [_part("a", "one", citations=[passage]), _part("b", "two", citations=[passage])])
     key_part = export(ctx, pid, "key")["sections"][0]["questions"][0]["parts"][0]
     assert "correct_option" not in key_part
     if on:
@@ -309,3 +311,29 @@ def test_key_part_citations_follow_setting(ex, on):
         assert "citations" not in key_part
     paper_part = export(ctx, pid, "paper")["sections"][0]["questions"][0]["parts"][0]
     assert set(paper_part) <= {"label", "question", "options"}
+
+
+def test_parts_on_a_slot_without_parts_block_export(ex):
+    ctx, pid, _ = ex
+    set_content(ctx, pid, 1, parts=[{**_part("", "lorem", citations=["nope"]), "answer": ""}])
+    approve(ctx, pid)
+    with pytest.raises(ExportBlocked) as e:
+        export(ctx, pid, "key")
+    assert "question 1 has 1 parts, expected 0" in e.value.details
+
+
+def test_parts_slot_citations_block_export(ex):
+    ctx, pid, _ = ex
+    _, passage = _real_citation(ctx, pid)
+    _with_parts(ctx, pid, [_part("a", "one", citations=[passage]), _part("b", "two")], citations=["nope"])
+    with pytest.raises(ExportBlocked) as e:
+        export(ctx, pid, "key")
+    assert "question 1 cites a passage outside this paper's sources" in e.value.details
+    assert "question 1 part b has no citations" in e.value.details
+
+
+def test_key_refuses_a_missing_passage(ex):
+    ctx, _, _ = ex
+    with ctx.session_factory() as s, pytest.raises(ExportBlocked) as e:
+        _resolve(s, ["nope"])
+    assert e.value.details == ["passage nope no longer exists"]

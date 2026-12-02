@@ -147,7 +147,7 @@ def test_draft_parts_checked():
     d.parts[0].citations = ["zz"]
     assert _check(d, parts=[1, 1]) == [
         "part a answer is blank",
-        "citation 'zz' is not one of the supplied passages",
+        "part a: citation 'zz' is not one of the supplied passages",
         "part b rubric totals 2, expected 1",
     ]
 
@@ -167,7 +167,7 @@ def test_draft_without_parts_unchanged():
     d = Draft(question="Q", answer="A", rubric=[RubricItem(criterion="x", marks=2)], citations=["p1"])
     assert _check(d) == _check(d, parts=None) == []
     assert _check(Draft(question="Q", answer="", parts=[_part("a", 2)])) == [
-        "answer is blank", "rubric is empty", "no citations"]
+        "expected 0 parts, got 1", "answer is blank", "rubric is empty", "no citations"]
 
 
 def test_part_labels_blank_or_repeated():

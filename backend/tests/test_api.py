@@ -480,3 +480,53 @@ def test_slot_steps_listed_in_order(client, paper):
 
 def test_slot_steps_hidden_from_other_subjects(client, paper):
     assert client.get(f"/api/papers/{paper}/slots/1/steps", headers=h(B)).status_code == 404
+
+
+def test_edit_may_not_add_parts_to_a_slot_without_parts(client, paper):
+    content = dict(_slot_json(client, paper, 1)["revision"]["content"],
+                   parts=[{"label": "", "question": "lorem", "answer": "", "citations": ["nope"]}])
+    r = client.put(f"/api/papers/{paper}/slots/1", headers=h(A), json={"content": content})
+    assert r.status_code == 422 and "expected 0 parts, got 1" in r.json()["error"]["details"]
+
+
+@pytest.fixture
+def parts_paper(client, ctx, ready):
+    sid, _ = ready
+    tid = client.post(f"/api/subjects/{sid}/topics", json={"title": "Decision trees"}, headers=h(A)).json()["id"]
+    spec = {"sections": [dict(SPEC["sections"][0], count=1, parts=[1, 1])], "total_marks": 2}
+    tpl = client.post("/api/templates", json={"name": "parts", "spec": spec}, headers=h(A)).json()["id"]
+    r = client.post("/api/papers", headers=h(A), json={
+        "subject_id": sid, "template_id": tpl, "topic_ids": [tid], "title": "P"})
+    jobs(ctx)  # the stub writes no parts, so the slot fails and keeps its last draft
+    return r.json()["paper_id"]
+
+
+def _parts(cite, stem=()):
+    return {"question": "Answer both parts.", "answer": "", "citations": list(stem),
+            "parts": [{"label": k, "question": f"Part {k}?", "answer": f"Answer {k}", "citations": list(cite),
+                       "rubric": [{"criterion": f"c {k}", "marks": 1}]} for k in "ab"]}
+
+
+def test_edit_checks_every_citation_of_a_parts_slot(client, parts_paper):
+    passage = _slot_json(client, parts_paper, 1)["revision"]["content"]["citations"][0]
+    url = f"/api/papers/{parts_paper}/slots/1"
+    stem = client.put(url, headers=h(A), json={"content": _parts([passage], stem=["nope"])})
+    assert stem.status_code == 422
+    assert stem.json()["error"]["details"] == ["citation 'nope' is not one of the supplied passages"]
+    uncited = client.put(url, headers=h(A), json={"content": _parts([])})
+    assert uncited.status_code == 422
+    assert uncited.json()["error"]["details"] == ["part a: no citations", "part b: no citations"]
+    assert client.put(url, headers=h(A), json={"content": _parts([passage])}).status_code == 200
+
+
+def test_edit_keeps_a_part_citation_of_a_superseded_extraction(client, ctx, parts_paper):
+    passage = _slot_json(client, parts_paper, 1)["revision"]["content"]["citations"][0]
+    url = f"/api/papers/{parts_paper}/slots/1"
+    assert client.put(url, headers=h(A), json={"content": _parts([passage])}).status_code == 200
+    with ctx.session_factory() as s:
+        did = s.get(Paper, parts_paper).document_ids[0]
+    cfg = ctx.snapshot.config
+    ing = cfg.ingestion.model_copy(update={"outline": cfg.ingestion.outline.model_copy(update={"use_headings": False})})
+    ingest_document(ctx, ConfigSnapshot(config=cfg.model_copy(update={"ingestion": ing}), content_hash="nh"), did)
+    edited = dict(_parts([passage]), question="Answer both parts, briefly.")
+    assert client.put(url, headers=h(A), json={"content": edited}).status_code == 200
