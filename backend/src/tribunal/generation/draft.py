@@ -99,7 +99,7 @@ def parse_json_object(text: str) -> dict:
         text = m.group(1).strip()
     try:
         data = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise DraftInvalid(["model output is not valid JSON"]) from None
     if not isinstance(data, dict):
         raise DraftInvalid(["model output is not a JSON object"])

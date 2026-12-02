@@ -42,7 +42,7 @@ def parse_verifier_output(result: RunResult) -> dict:
         raise VerifierOutputInvalid(f"verifier run ended with status {result.status}")
     try:
         data = json.loads(result.last_line or "")
-    except ValueError:
+    except (ValueError, RecursionError):  # deep nesting that fits the output limit still overflows the decoder
         raise VerifierOutputInvalid("last line is not JSON") from None
     if not isinstance(data, dict):
         raise VerifierOutputInvalid("last line is not a JSON object")

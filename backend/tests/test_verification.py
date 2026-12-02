@@ -73,7 +73,7 @@ def test_parse_accepts_shapes():
     '{"option_index": -1, "answer": 1}', '{"option_index": true, "answer": 1}',
     '{"answer": NaN}', '{"answer": Infinity}', '{"answer": -Infinity}', '{"answer": 1e999}',
     '{"option_index": 0, "answer": NaN}', '{"parts": [1, NaN]}', '{"parts": [{"option_index": 0, "answer": 1e999}]}',
-    '{"parts": [{"option_index": -2, "answer": 1}]}',
+    '{"parts": [{"option_index": -2, "answer": 1}]}', "[" * 65000,
 ])
 def test_parse_rejects(line):
     with pytest.raises(VerifierOutputInvalid):

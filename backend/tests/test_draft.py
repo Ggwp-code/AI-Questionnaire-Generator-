@@ -30,6 +30,9 @@ def test_not_json(policy):
     with pytest.raises(DraftInvalid) as e:
         parse_json_object("[1]")
     assert e.value.problems == ["model output is not a JSON object"]
+    with pytest.raises(DraftInvalid) as e:
+        parse_json_object("[" * 65000)  # nesting past the recursion limit is not JSON either
+    assert e.value.problems == ["model output is not valid JSON"]
 
 
 def test_wrong_types(policy):

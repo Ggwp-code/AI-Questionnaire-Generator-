@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 
 import pytest
 import yaml
@@ -15,7 +16,7 @@ from tribunal.generation.draft import CODEGEN_FAULTS
 from tribunal.generation.papers import regenerate, run_paper
 from tribunal.jobs.queue import claim_next, enqueue
 from tribunal.jobs.worker import run_once
-from tribunal.verifier.client import VerifierUnavailable
+from tribunal.verifier.client import SubprocessVerifier, VerifierUnavailable
 
 CHOICE = {"mcq", "computational_mcq"}
 COMPUTATIONAL = {"numerical", "trace", "computational_mcq"}
@@ -445,3 +446,34 @@ def test_replay_of_a_finished_job_leaves_an_approved_slot_alone(pipeline):
     assert (len(revs(ctx, slot.id)), len(steps(ctx, slot.id)), len(fake.codegen.calls)) == before
     assert {st.job_id for st in steps(ctx, slot.id) if st.job_id} == {jid}
 
+
+
+DEEP = {"program": "print('[' * 65000)"}  # fits the example output limit, nests past json's recursion limit
+
+
+def deep_pipeline(pipeline):
+    ctx, pid, fake = pipeline()
+    ctx.verifier = SubprocessVerifier(replace(ctx.verifier.limits, max_output_bytes=65536))  # the example's limit
+    return ctx, pid, fake
+
+
+def test_deeply_nested_verifier_output_is_invalid_not_an_exception(pipeline):
+    ctx, pid, fake = deep_pipeline(pipeline)
+    fake.codegen, fake.reviewer = script(DEEP), script(review("pass"))
+    slot = go(ctx, pid)
+    assert [o for st, o in stages(ctx, slot.id) if st == "verification"] == ["invalid"]
+    assert slot.status == "needs_review" and "last line is not JSON" in slot.status_detail
+
+
+def test_regenerate_job_with_deeply_nested_output_succeeds_without_retry(pipeline):
+    ctx, pid, fake = deep_pipeline(pipeline)
+    fake.codegen, fake.reviewer = script(DEEP), script(review("pass"))
+    (slot,) = slots(ctx, pid)
+    with ctx.session_factory.begin() as s:
+        s.get(Slot, slot.id).status = "needs_review"
+        jid = enqueue(s, "regenerate_slot", slot.id, ctx.snapshot.snapshot_id).id
+    assert run_once(ctx)
+    with ctx.session_factory() as s:
+        job = s.get(Job, jid)
+        assert (job.status, job.attempts) == ("done", 1)
+    assert slots(ctx, pid)[0].status == "needs_review" and len(fake.codegen.calls) == 1
