@@ -73,6 +73,7 @@ def test_example_question_formats_and_codegen_prompt(monkeypatch):
     assert expected <= set(config.prompts["writer"].type_instructions)
     codegen = config.roles["codegen"]
     assert codegen.model == config.roles["reviewer"].model
+    assert codegen.max_output_tokens == 3000  # a JSON-escaped program, often one per part, plus reasoning tokens
     from tribunal.generation.checks import SELECTABLE
 
     template = config.prompts[codegen.prompt]

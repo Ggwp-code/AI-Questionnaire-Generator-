@@ -472,7 +472,7 @@ def computational(settings, test_env, fake_ocr, fake_holder):
         prompt_dir = src.parents[2] / "config" / "prompts"
         if codegen:
             runtime["roles"]["codegen"] = dict(provider="stub", model="stub-codegen", prompt="codegen",
-                                                max_output_tokens=500)
+                                                max_output_tokens=3000)
             runtime["prompts"]["codegen"] = {}
         for name in runtime["prompts"]:
             runtime["prompts"][name]["file"] = str(prompt_dir / f"{name}.yaml")

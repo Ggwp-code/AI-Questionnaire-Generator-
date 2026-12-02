@@ -16,7 +16,7 @@ roles:
     provider: openai
     model: "${TRIBUNAL_REVIEWER_MODEL:?model id for the reviewer role}"
     prompt: codegen
-    max_output_tokens: 500
+    max_output_tokens: 3000
   reasoner:
     provider: openai
     model: "${TRIBUNAL_REASONER_MODEL:?model id for the reasoner role}"
