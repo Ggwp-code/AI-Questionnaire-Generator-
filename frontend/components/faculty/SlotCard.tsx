@@ -4,6 +4,7 @@ import type { Choice, Paper, RevisionContent, RubricItem, Slot } from '../../ser
 import ErrorNotice from './ErrorNotice';
 import PassageViewer from './PassageViewer';
 import SlotEditor from './SlotEditor';
+import StageHistory from './StageHistory';
 
 const SHOWN = ['drafted', 'needs_review', 'approved'];
 const btn = 'rounded-full border border-warm px-3 py-1 text-sm hover:bg-warm/40 disabled:opacity-50';
@@ -89,6 +90,7 @@ export default function SlotCard({ paper, slot, onChanged, types = [] }: {
       )}
       {editing && <SlotEditor paper={paper} slot={slot} onCancel={() => setEditing(false)}
         onSaved={() => { setEditing(false); onChanged(); }} />}
+      <StageHistory pid={paper.id} n={slot.number} />
       <div className="flex gap-2">
         {shown && !editing && <button type="button" className={btn} onClick={() => setEditing(true)}>Edit</button>}
         <button type="button" className={btn} disabled={busy} onClick={() => run(regenerateSlot(paper.id, slot.number))}>Regenerate</button>

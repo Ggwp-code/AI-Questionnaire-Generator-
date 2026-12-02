@@ -1,6 +1,6 @@
 import type {
   ApprovalResult, DocumentInfo, ExportDoc, Options, Paper, PaperInput, PaperSummary, Passage,
-  RevisionContent, Revision, Subject, Template, TemplateSpec, Topic, UploadResult, User,
+  RevisionContent, Revision, Step, Subject, Template, TemplateSpec, Topic, UploadResult, User,
 } from './tribunalTypes';
 
 const DEV_USER_KEY = 'tribunal.devUser';
@@ -128,3 +128,5 @@ export const exportJson = (pid: string, part: ExportPartName) =>
 export async function exportPdf(pid: string, part: ExportPartName): Promise<Blob> {
   return (await request(`/papers/${pid}/export?part=${part}&format=pdf`)).blob();
 }
+
+export const listSlotSteps = (pid: string, n: number) => json<Step[]>(`/papers/${pid}/slots/${n}/steps`);

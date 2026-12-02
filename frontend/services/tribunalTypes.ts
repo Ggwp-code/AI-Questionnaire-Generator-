@@ -204,3 +204,13 @@ export interface ExportDoc {
   sections: ExportSection[];
   approvals?: { number: number; revision_id: string; approved_by: string; approved_at: string }[];
 }
+
+export interface Step {
+  stage: string;
+  attempt: number;
+  outcome: string;
+  feedback: string | null;
+  revision_id: string | null;
+  model: string | null;
+  created_at: string;
+}

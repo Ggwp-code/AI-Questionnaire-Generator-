@@ -66,7 +66,7 @@ describe('PaperPage', () => {
     const c = await screen.findByRole('article');
     expect(within(c).getByText('No passages found')).toBeTruthy();
     expect(within(c).getByText('Add a book that covers this topic, or choose another topic.')).toBeTruthy();
-    expect(within(c).getAllByRole('button').map((b) => b.textContent)).toEqual(['Regenerate']);
+    expect(within(c).getAllByRole('button').map((b) => b.textContent)).toEqual(['How this question was made', 'Regenerate']);
   });
 
   it('disables Regenerate while running', async () => {
