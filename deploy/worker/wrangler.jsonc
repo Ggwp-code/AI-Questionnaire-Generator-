@@ -27,6 +27,7 @@
     "ApiContainer": { "type": "durable-object", "storage": "sqlite" },
     "IngestContainer": { "type": "durable-object", "storage": "sqlite" }
   },
+  "observability": { "enabled": true },
   "triggers": { "crons": ["* * * * *"] },
   "durable_objects": {
     "bindings": [
@@ -36,13 +37,14 @@
   },
   "queues": {
     "consumers": [
-      { "queue": "tribunal-ingestion", "max_batch_size": 10, "max_retries": 5, "dead_letter_queue": "tribunal-ingestion-dlq" },
+      { "queue": "tribunal-ingestion", "max_batch_size": 10, "max_retries": 5, "max_concurrency": 1, "dead_letter_queue": "tribunal-ingestion-dlq" },
       { "queue": "tribunal-generation", "max_batch_size": 10, "max_retries": 5, "dead_letter_queue": "tribunal-generation-dlq" }
     ]
   },
   "env": {
     // Containers and bindings are not inherited by environments, so they are repeated here.
     "staging": {
+      "observability": { "enabled": true },
       "vars": {
         "APP_PROFILE": "staging",
         "AUTH_MODE": "oidc",
@@ -71,7 +73,7 @@
       },
       "queues": {
         "consumers": [
-          { "queue": "tribunal-ingestion", "max_batch_size": 10, "max_retries": 5, "dead_letter_queue": "tribunal-ingestion-dlq" },
+          { "queue": "tribunal-ingestion", "max_batch_size": 10, "max_retries": 5, "max_concurrency": 1, "dead_letter_queue": "tribunal-ingestion-dlq" },
           { "queue": "tribunal-generation", "max_batch_size": 10, "max_retries": 5, "dead_letter_queue": "tribunal-generation-dlq" }
         ]
       }

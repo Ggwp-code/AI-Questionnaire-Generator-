@@ -142,19 +142,19 @@ deploy again if they changed. The Worker's name for `--env staging` is `tribunal
 
 ### Queue consumers and concurrency
 
-`wrangler.jsonc` declares one consumer per queue (batch size 10, 5 retries, dead-letter queue). It does not set
-`max_concurrency`. Recommended: set `max_concurrency` to 1 on the `tribunal-ingestion` consumer. Ingestion drains
-all run in the single container `ingest-0`, so overlapping drains share it and gain nothing. Add
-`"max_concurrency": 1` to that consumer in `env.staging.queues.consumers` and deploy.
+`wrangler.jsonc` declares one consumer per queue (batch size 10, 5 retries, dead-letter queue). The
+`tribunal-ingestion` consumer sets `max_concurrency` to 1, in both the top-level config and `env.staging`: ingestion
+drains all run in the single container `ingest-0`, so overlapping drains share it and gain nothing.
 
 ### Observability and logs
 
-`wrangler.jsonc` does not enable observability yet. Before relying on staging, add `"observability": {"enabled": true}`
-to `env.staging` and deploy, so Workers Logs record the Worker and the containers' console output. Read logs with:
+The committed config sets `"observability": {"enabled": true}` for the Worker (top level and `env.staging`), so
+Workers Logs record its console output. Wrangler has no separate container setting that this config uses; container
+output is read in the dashboard under the container's instance. Read Worker logs with:
 
     npx wrangler tail --env staging
 
-or in the dashboard under the Worker's Observability tab, and the container instances' logs under Containers.
+or in the dashboard under the Worker's Observability tab.
 The services log JSON (`LOG_FORMAT=json`) with secrets redacted; paper text is not logged by default.
 Watch the dead-letter queues; a message there is a job the cron drain will still pick up from the database.
 
