@@ -1,0 +1,9 @@
+# Build context: backend/ only, without local state (environment files, databases, caches).
+*
+!backend
+backend/**/.env*
+backend/**/*.db
+backend/**/*.sqlite*
+backend/**/__pycache__
+backend/**/.pytest_cache
+backend/**/.ruff_cache

@@ -91,6 +91,38 @@ checks whether the question, assumptions, units, answer and rubric follow from t
 A trace must reduce to a numeric calculation. Questions requiring arbitrary program execution or
 a nonnumeric result need faculty review. Faculty approval gates release of the answer key.
 
+Verifier service
+----------------
+
+Verifier programs run in a separate service built from deploy/verifier.Dockerfile: python:3.12-slim
+with pinned numpy and sympy, tini and two files (runner.py, service.py); no secrets. Build it from
+the repository root and run it with networking off, a read-only root and a size-capped /tmp:
+
+    docker build -f deploy/verifier.Dockerfile -t tribunal-verifier .
+    docker run --network none --read-only --tmpfs /tmp:rw,size=64m,mode=1777 \
+        -e VERIFIER_TOKEN tribunal-verifier
+
+The service (python -m tribunal.verifier.service, port 8080) has one route, POST /run, with body
+{"program": "...", "limits": {...}} (program at most 64 KB). It answers 200 with status, last_line
+and stderr_tail; 400 for a bad body; 401 without the bearer token VERIFIER_TOKEN (when that is set);
+404 otherwise. It clamps every limit to its own maximums, VERIFIER_MAX_CPU_SECONDS,
+VERIFIER_MAX_WALL_SECONDS, VERIFIER_MAX_MEMORY_MB, VERIFIER_MAX_PROCESSES, VERIFIER_MAX_FILE_BYTES
+and VERIFIER_MAX_OUTPUT_BYTES, which default to the verifier section of config/runtime.example.yaml.
+
+The service starts as root only to run each program as the unprivileged sandbox user (no login
+shell, no home; HOME is the run directory under /tmp), so a program cannot read the service's
+environment, signal it or reach another run. It runs one program at a time: concurrent requests
+wait their turn, up to the caller's own timeout. After each run it kills every process of the
+sandbox user and removes what that user left in /tmp and /dev/shm; tini reaps the killed processes.
+
+With --network none the service is reachable only inside the container's network namespace. The CI
+job verifier-image enters it with nsenter to run tests/verifier_isolation, which skip unless
+TRIBUNAL_VERIFIER_IMAGE_URL is set. For development, VERIFIER_MODE=subprocess runs the same runner
+next to the worker, without the sandbox user.
+
+Job code takes verifier limits from AppContext.verifier, never from a stored paper snapshot's
+verifier section, which is None for snapshots taken before that section existed.
+
 Commands
 --------
 

@@ -37,7 +37,7 @@ class RunResult:
     stderr_tail: str
 
 
-def _apply_limits(limits: Limits):
+def _apply_limits(limits: Limits, user: tuple[int, int] | None):
     def apply() -> None:
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         resource.setrlimit(resource.RLIMIT_CPU, (limits.cpu_seconds, limits.cpu_seconds))
@@ -45,6 +45,11 @@ def _apply_limits(limits: Limits):
         resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
         resource.setrlimit(resource.RLIMIT_NPROC, (limits.max_processes, limits.max_processes))
         resource.setrlimit(resource.RLIMIT_FSIZE, (limits.max_file_bytes, limits.max_file_bytes))
+        if user:
+            # After the limits, before exec: the program never runs with the service's ids.
+            os.setgroups([])
+            os.setgid(user[1])
+            os.setuid(user[0])
 
     return apply
 
@@ -56,9 +61,14 @@ def _kill_group(proc: subprocess.Popen) -> None:
         pass
 
 
-def run_program(program: str, limits: Limits, python: str = sys.executable) -> RunResult:
+def run_program(
+    program: str, limits: Limits, python: str = sys.executable, user: tuple[int, int] | None = None
+) -> RunResult:
+    """`user` is (uid, gid) to run the program as; switching needs root (the verifier service)."""
     workdir = tempfile.mkdtemp(prefix="verifier-")
     try:
+        if user:
+            os.chown(workdir, *user)
         try:
             with open(os.path.join(workdir, "program.py"), "w", encoding="utf-8") as f:
                 f.write(program)
@@ -80,7 +90,7 @@ def run_program(program: str, limits: Limits, python: str = sys.executable) -> R
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 start_new_session=True,
-                preexec_fn=_apply_limits(limits),  # noqa: PLW1509 - limits must be set in the child
+                preexec_fn=_apply_limits(limits, user),  # noqa: PLW1509 - limits must be set in the child
             )
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             return RunResult("error", None, f"could not start program: {type(exc).__name__}: {exc}"[:STDERR_TAIL_BYTES])

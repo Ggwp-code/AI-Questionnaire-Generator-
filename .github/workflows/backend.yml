@@ -2,9 +2,9 @@ name: backend
 
 on:
   push:
-    paths: ["backend/**", "docs/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "docs/**", "deploy/**", ".dockerignore", ".github/workflows/backend.yml"]
   pull_request:
-    paths: ["backend/**", "docs/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "docs/**", "deploy/**", ".dockerignore", ".github/workflows/backend.yml"]
 
 jobs:
   test:
@@ -17,4 +17,29 @@ jobs:
       - run: pip install -e "backend[dev,openai,s3,verifier]"
       - run: ruff check backend
       - run: cd backend && pytest
-      - run: tribunal scan-text --config backend/config/runtime.example.yaml backend docs
+      - run: tribunal scan-text --config backend/config/runtime.example.yaml backend docs deploy
+
+  verifier-image:
+    runs-on: ubuntu-latest
+    env:
+      VERIFIER_TOKEN: isolation-check-token
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e "backend[dev]"
+      - run: docker build -f deploy/verifier.Dockerfile -t tribunal-verifier .
+      - run: >-
+          docker run -d --name verifier --network none --read-only
+          --tmpfs /tmp:rw,size=64m,mode=1777 -e VERIFIER_TOKEN tribunal-verifier
+      # With --network none the service is reachable only inside the container's network
+      # namespace, so the tests run there (as the runner user) and call it on loopback.
+      - name: Isolation tests
+        run: |
+          pid=$(docker inspect -f '{{.State.Pid}}' verifier)
+          sudo nsenter --target "$pid" --net --setuid "$(id -u)" --setgid "$(id -g)" \
+            env TRIBUNAL_VERIFIER_IMAGE_URL=http://127.0.0.1:8080 VERIFIER_TOKEN="$VERIFIER_TOKEN" \
+            "$(command -v python)" -m pytest backend/tests/verifier_isolation -rA
+      - if: always()
+        run: docker logs verifier
