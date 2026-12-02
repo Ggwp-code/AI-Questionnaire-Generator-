@@ -91,6 +91,9 @@ deployment value: because no hostname or account value is committed, set it the 
 | `VERIFIER_URL` | var | coming with the question pipeline; required in service mode |
 | `VERIFIER_TOKEN` | secret | coming with the question pipeline; required by the verifier service |
 
+The `VERIFIER_*` names are not yet in `CONTAINER_ENV_NAMES` in `deploy/worker/src/containers.ts`, so they do not reach
+containers until the question pipeline's hosted-verifier task adds them.
+
 `TRIBUNAL_ENV_FILE` (an env file path) is for local use and is not set on the Worker.
 
 Set each secret, for example:
@@ -114,11 +117,19 @@ If staging sits behind Cloudflare Access:
 
 ## 4. Migrate the staging database
 
-From a trusted machine (not a container), with the staging values in the environment or an env file
-(`TRIBUNAL_ENV_FILE`), and the `postgres` extra installed:
+From a trusted machine (not a container), with the `postgres` extra installed. Both commands load and validate all
+settings first, so the machine's environment (or an env file named by `TRIBUNAL_ENV_FILE`) needs the staging values
+with these changes, because the in-image paths do not exist there:
+
+- `RUNTIME_CONFIG` points to a local copy, for example `backend/config/runtime.example.yaml`.
+- `PDF_FONT_REGULAR` (required on hosted profiles) and `PDF_FONT_BOLD`, if set, point to font files that exist on this machine.
+- For `check-config`, which also loads the runtime configuration: `TRIBUNAL_WRITER_MODEL`, `TRIBUNAL_REVIEWER_MODEL`,
+  `TRIBUNAL_REASONER_MODEL` and `OPENAI_API_KEY`.
 
     tribunal check-config
     tribunal db-upgrade
+
+`db-upgrade` needs the validated settings (including `DATABASE_URL`) but only uses the database URL.
 
 `tribunal serve` refuses an unmigrated database, so do this before the first deploy and before any deploy that adds migrations.
 
@@ -138,7 +149,12 @@ running Docker daemon. On a host without Docker, run the dry run in CI or on a m
 
 Then attach the staging hostname to the Worker (Workers & Pages, the `tribunal-staging` Worker, Settings, Domains
 & Routes: add a custom domain on your zone). Set `PUBLIC_BASE_URL` and `ALLOWED_ORIGINS` to that hostname and
-deploy again if they changed. The Worker's name for `--env staging` is `tribunal-staging`.
+see below for how changes reach the containers. The Worker's name for `--env staging` is `tribunal-staging`.
+
+A changed secret or var reaches the containers only when they start: a running container keeps the environment it
+started with (`containers.ts` passes the environment in `container.start`). The Worker stops a container after 15 minutes
+without activity, so changes appear after it next starts. The repo has no command that restarts them sooner; if a change must
+apply at once, stop the container instances in the dashboard, and confirm by checking behaviour afterwards.
 
 ### Queue consumers and concurrency
 
@@ -184,5 +200,9 @@ Keep the previous Worker version and images. To roll back, list versions and dep
     npx wrangler rollback --env staging
 
 If the new release included a database migration, check that the previous version works with the migrated schema
-before rolling back; there is no `db-downgrade` command. The container images are built into each Worker version, so rolling the Worker back
-restores the images it was deployed with.
+before rolling back; there is no `db-downgrade` command.
+
+`wrangler rollback` restores the previous Worker version. This runbook does not claim it also restores the container
+images. When the images must match the previous release, check out the previous commit and redeploy it with
+`npx wrangler deploy --env staging`. After any `wrangler rollback`, check which container image the Worker is running
+(dashboard, Containers) before trusting it.
