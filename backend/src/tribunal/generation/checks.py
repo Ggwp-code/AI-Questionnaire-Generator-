@@ -153,20 +153,21 @@ def _mcq_option_count(d: Draft, ctx: SlotContext) -> _Found:
         msgs = []
         if k != ctx.mcq_option_count:
             msgs.append(f"expected {ctx.mcq_option_count} options, got {k}")
+        computed = ctx.question_type == "computational_mcq"
         nonblank = all(options)
-        distinct = len({o.casefold() for o in options}) == k
+        # computed options are verifier values, compared case sensitively (printed output, regex results)
+        distinct = len({o if computed else o.casefold() for o in options}) == k
         if not nonblank:
             msgs.append("options must be nonblank")
         if not distinct:
             msgs.append("options must be distinct")
-        if ctx.question_type == "computational_mcq" and nonblank and distinct:
+        if computed and nonblank and distinct:
             try:
-                values = {parse_number(o) for o in u.options or []}
+                values = {parse_number(o) for o in options}
             except ValueError:
-                msgs.append("computational options must be plain numbers")
-            else:
-                if len(values) != k:
-                    msgs.append("computational option values must be distinct")
+                values = None  # string results: the text distinctness above is the rule
+            if values is not None and len(values) != k:
+                msgs.append("computational option values must be distinct")
         found += [(i, u.tag + m) for m in msgs]
     return found
 

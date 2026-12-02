@@ -1,6 +1,6 @@
 import pytest
 
-from tribunal.generation.draft import Draft, DraftPart
+from tribunal.generation.draft import Draft, DraftPart, RubricItem, check_draft
 from tribunal.generation.verification import (
     VerifierOutputInvalid,
     compare,
@@ -90,3 +90,21 @@ def test_parts_length_mismatch():
     for out in ({"parts": [1]}, {"parts": []}, {"parts": [1, 2, 3]}, {"answer": 1}):
         assert verdict(out, parts=parts).status == "mismatch"
     assert parse_verifier_output(run('{"parts": []}'))  # shape is valid; compare reports the count
+
+
+def test_string_results_pass_structure_and_compare():
+    """Settled: trace answers and computational MCQ options may be strings (regular expression results, output)."""
+    def structure(d, kind):
+        return check_draft(d, marks=2, question_type=kind, passage_ids={"p1"}, placeholder_patterns=[],
+                           mcq_option_count=4)
+
+    common = dict(rubric=[RubricItem(criterion="x", marks=2)], citations=["p1"])
+    regex = Draft(question="What does re.search(r'c.t', 'a cot').group() return?", answer="cot",
+                  options=["cat", "cot", "cut", "c.t"], correct_option=1, **common)
+    assert structure(regex, "computational_mcq") == []
+    assert compare({"option_index": 1, "answer": "cot"}, regex, "computational_mcq", 0.01).status == "pass"
+    assert compare({"option_index": 2, "answer": "cut"}, regex, "computational_mcq", 0.01).status == "mismatch"
+    trace = Draft(question="What does the loop print?", answer="x = 3\nDONE", **common)
+    assert structure(trace, "trace") == []
+    assert compare({"answer": "x = 3 DONE"}, trace, "trace", 0.01).status == "pass"
+    assert compare({"answer": "x = 4 DONE"}, trace, "trace", 0.01).status == "mismatch"

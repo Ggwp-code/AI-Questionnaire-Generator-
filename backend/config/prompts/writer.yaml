@@ -1,5 +1,5 @@
 id: writer
-version: "3"
+version: "4"
 system: |
   You write exam questions for faculty. Use only the supplied source passages as the basis for the
   question and the answer. Output plain text without emojis. Reply with a single JSON object and nothing else.
@@ -42,9 +42,11 @@ type_instructions:
     Pose a self-contained calculation based on a relationship in the passages. Include all values
     and units in the question. Return the answer as a string containing just one finite number.
   trace: |
-    Ask for one final numeric value after tracing a short, deterministic sequence of arithmetic
-    updates. State initial values and all steps. Put just the final number in the answer string.
+    Ask for the result of tracing a short, deterministic program or sequence of steps. State all
+    initial values and steps. The answer is the final value or the exact printed output: just the
+    number when the result is numeric, otherwise the text exactly as it would be printed.
   computational_mcq: |
-    Ask a self-contained calculation with one correct numeric result. Provide all inputs in the
-    question, put any units there, and use a plain number string for each option. Keep distractors
-    clearly separated from the correct value, including after rounding.
+    Ask a self-contained question with one correct computed result: a calculation, or a string such
+    as a regular expression result or printed output. Provide all inputs in the question and put any
+    units there. Each option is just a value: a plain number string for a numeric result, otherwise
+    the exact text. Keep distractors clearly separated from the correct value, including after rounding.

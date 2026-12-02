@@ -114,14 +114,16 @@ def test_choice_structure(question_type):
     ]
 
 
-@pytest.mark.parametrize(("options", "problem"), [
-    (["1", "two", "3", "4"], "computational options must be plain numbers"),
-    (["1", "1.0", "3", "4"], "computational option values must be distinct"),
+@pytest.mark.parametrize(("options", "problems"), [
+    (["1", "two", "3", "4"], []),  # string results are allowed; mixed options compare as text
+    (["1", "1.0", "3", "4"], ["computational option values must be distinct"]),
+    (["ab", "AB", "3", "a b"], []),  # printed output is case sensitive
+    (["ab", "a  b", "3", "a b"], ["options must be distinct"]),
 ])
-def test_computational_choices_are_distinct_numbers(options, problem):
+def test_computational_choices_are_distinct(options, problems):
     draft = Draft(question="Q?", answer="3", citations=["p1"], rubric=[RubricItem(criterion="x", marks=2)],
                   options=options, correct_option=2)
-    assert _check(draft, question_type="computational_mcq") == [problem]
+    assert _check(draft, question_type="computational_mcq") == problems
 
 
 @pytest.mark.parametrize("question_type", ["numerical", "numeric", "calculation"])
