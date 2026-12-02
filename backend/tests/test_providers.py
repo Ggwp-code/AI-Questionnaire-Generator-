@@ -2,19 +2,21 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
 import openai
 import pytest
+import yaml
 
 from tribunal.errors import ConfigurationError
-from tribunal.generation.prompts import passages_block
+from tribunal.generation.prompts import passages_block, render
 from tribunal.generation.providers import make_provider
 from tribunal.generation.providers.base import ProviderError
 from tribunal.generation.providers.openai_provider import OpenAIProvider
 from tribunal.generation.providers.stub import StubProvider
-from tribunal.runtime_config import ProviderConfig, RoleConfig
+from tribunal.runtime_config import PromptTemplate, ProviderConfig, RoleConfig
 
 
 @dataclass
@@ -48,6 +50,14 @@ def test_stub_deterministic():
 
 def test_stub_without_passages():
     assert json.loads(StubProvider(PCFG).complete(ROLE, "s", "nothing").text) == {"verdict": "pass", "reasons": []}
+
+
+@pytest.mark.parametrize(("computational", "reply"), [(False, {"checks": []}), (True, {"unsupported": True})])
+def test_stub_answers_code_gen(computational, reply):
+    path = Path(__file__).resolve().parents[1] / "config" / "prompts" / "codegen.yaml"
+    template = PromptTemplate.model_validate(yaml.safe_load(path.read_text()))
+    _, user = render(template, computational=computational, previous="", question_block='{"question": "Q?"}')
+    assert json.loads(StubProvider(PCFG).complete(ROLE, "s", user).text) == reply
 
 
 class FakeClient:

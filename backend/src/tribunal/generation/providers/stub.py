@@ -25,7 +25,11 @@ class StubProvider:
     @staticmethod
     def _answer(user: str) -> str:
         passages = _PASSAGE.findall(user)
-        if not passages:
+        if not passages:  # code gen sees no passages: no extra checks, and no program, so a person decides
+            if '{"checks":' in user:
+                return json.dumps({"checks": []})
+            if '{"program":' in user:
+                return json.dumps({"unsupported": True})
             return json.dumps({"verdict": "pass", "reasons": []})
         number = re.search(r"^Question number: (\d+)", user, re.M)
         marks = re.search(r"^Marks: (\d+)", user, re.M)

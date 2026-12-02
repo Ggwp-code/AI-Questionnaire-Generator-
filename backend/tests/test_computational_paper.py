@@ -14,7 +14,8 @@ from tribunal.generation.providers.base import ProviderResult
 from tribunal.jobs.worker import run_once
 
 
-def test_numerical_paper_through_approval_and_export(settings, tmp_path, monkeypatch):
+def example_runtime(tmp_path, monkeypatch):
+    """The example configuration, every role on the offline stub provider."""
     config_dir = Path(__file__).resolve().parents[1] / "config"
     config = yaml.safe_load((config_dir / "runtime.example.yaml").read_text())
     for name in ("WRITER", "REVIEWER", "REASONER"):
@@ -24,6 +25,31 @@ def test_numerical_paper_through_approval_and_export(settings, tmp_path, monkeyp
     config["providers"]["openai"]["kind"] = "stub"
     runtime = tmp_path / "runtime.yaml"
     runtime.write_text(yaml.safe_dump(config))
+    return runtime
+
+
+def test_conceptual_slot_drafts_under_the_stub_with_the_example_roles(settings, tmp_path, monkeypatch):
+    runtime = example_runtime(tmp_path, monkeypatch)
+    ctx = build_context(settings.model_copy(update={"runtime_config": runtime}), migrate=True)
+    assert "codegen" in ctx.snapshot.config.roles
+    client = TestClient(create_app(ctx), headers={"X-Dev-User": "stub@example.com"})
+    sid = client.post("/api/subjects", json={"name": "Trees"}).json()["id"]
+    data = digital_pdf(["Decision trees split data into branches. " * 4])
+    assert client.post(f"/api/subjects/{sid}/documents", files={"file": ("t.pdf", data)}).status_code == 202
+    assert run_once(ctx)
+    tid = client.post(f"/api/subjects/{sid}/topics", json={"title": "Decision trees"}).json()["id"]
+    spec = {"total_marks": 2, "sections": [{"title": "A", "question_type": "short_answer", "count": 1,
+            "marks_each": 2, "bloom": "understand", "difficulty": "easy"}]}
+    tpl = client.post("/api/templates", json={"name": "Trees", "spec": spec}).json()
+    paper = client.post("/api/papers", json={"subject_id": sid, "template_id": tpl["id"],
+                        "topic_ids": [tid], "title": "Trees"}).json()
+    assert run_once(ctx)
+    slot, = client.get(f"/api/papers/{paper['paper_id']}").json()["slots"]
+    assert slot["status"] == "drafted", slot
+
+
+def test_numerical_paper_through_approval_and_export(settings, tmp_path, monkeypatch):
+    runtime = example_runtime(tmp_path, monkeypatch)
     calls = []
 
     class Provider:
