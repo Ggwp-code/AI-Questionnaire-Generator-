@@ -516,4 +516,6 @@ def test_deeply_nested_model_reply_is_invalid_not_an_exception(pipeline, role):
         job = s.get(Job, jid)
         assert (job.status, job.attempts) == ("done", 1)
     # a writer that never gives a valid draft ends the slot failed, as any other invalid writer reply does
-    assert slots(ctx, pid)[0].status == ("failed" if role == "writer" else "needs_review")
+    slot = slots(ctx, pid)[0]
+    assert slot.status == ("failed" if role == "writer" else "needs_review")
+    assert "not valid JSON" in (slot.status_detail or "")

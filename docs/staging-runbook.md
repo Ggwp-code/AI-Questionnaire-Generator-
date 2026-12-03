@@ -91,9 +91,9 @@ deployment value: because no hostname or account value is committed, set it the 
 | `TRIBUNAL_REASONER_MODEL` | var | model id for the reasoner role (required) |
 | `TRIBUNAL_OCR_LANGUAGE` | var | OCR language, default `eng`; the ingest image ships `eng` and `hin` |
 | `TRIBUNAL_WORKER_THREADS` | var | default 2 |
-| `VERIFIER_MODE` | var | coming with the question pipeline; `service` on hosted profiles |
-| `VERIFIER_URL` | var | coming with the question pipeline; required in service mode |
-| `VERIFIER_TOKEN` | secret | coming with the question pipeline; required by the verifier service |
+| `VERIFIER_MODE` | var | `service` is required on hosted profiles |
+| `VERIFIER_URL` | var | required in service mode |
+| `VERIFIER_TOKEN` | secret | required by the verifier service; the API sends it to the verifier |
 
 The `VERIFIER_*` names are in `CONTAINER_ENV_NAMES` in `deploy/worker/src/containers.ts`, so they reach containers.
 Hosted profiles require `VERIFIER_MODE=service` and `VERIFIER_URL`, so containers refuse to start until a verifier
@@ -130,6 +130,7 @@ with these changes, because the in-image paths do not exist there:
 
 - `RUNTIME_CONFIG` points to a local copy, for example `backend/config/runtime.example.yaml`.
 - `PDF_FONT_REGULAR` (required on hosted profiles) and `PDF_FONT_BOLD`, if set, point to font files that exist on this machine.
+- `VERIFIER_MODE` = `service` and `VERIFIER_URL` set to the verifier service's address (the staging profile rejects anything else); any URL works for these two commands, which do not call the verifier.
 - For `check-config`, which also loads the runtime configuration: `TRIBUNAL_WRITER_MODEL`, `TRIBUNAL_REVIEWER_MODEL`,
   `TRIBUNAL_REASONER_MODEL` and `OPENAI_API_KEY`.
 
