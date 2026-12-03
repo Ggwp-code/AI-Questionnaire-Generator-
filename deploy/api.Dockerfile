@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir "/src/backend[openai,s3,postgres]" \
     && mkdir -p /app \
     && cp -r /src/backend/config /app/config \
     && rm -rf /src \
-    && useradd --system --create-home --uid 10001 tribunal
+    && useradd --system --create-home --uid 10010 tribunal
 
 WORKDIR /app
 # APP_PROFILE, DATABASE_URL, secrets and RUNTIME_CONFIG (for example
