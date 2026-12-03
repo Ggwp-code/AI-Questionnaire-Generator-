@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,15 @@ from tribunal.settings import load_settings, reset_settings_cache
 WHO = {"X-Dev-User": "live-acceptance@example.com"}
 SPEC = {"sections": [{"title": "A", "question_type": "short_answer", "count": 3, "marks_each": 2,
                       "bloom": "understand", "difficulty": "easy"}], "total_marks": 6}
+
+
+# test_env clears every TRIBUNAL_* variable, so keep the ones set when the module was imported.
+_CAPTURED = {n: v for n, v in os.environ.items() if n.startswith("TRIBUNAL_")}
+
+
+def restore_live_env(monkeypatch) -> None:
+    for name, value in _CAPTURED.items():
+        monkeypatch.setenv(name, value)
 
 
 def missing_requirements() -> list[str]:
@@ -71,6 +81,7 @@ def review_sheet(client, scan: str, paper: dict, key: dict) -> str:
 
 
 def test_live_scanned_book(test_env, monkeypatch, tmp_path):
+    restore_live_env(monkeypatch)
     missing = missing_requirements()
     if missing:
         pytest.skip("live acceptance needs: " + "; ".join(missing))
@@ -115,3 +126,15 @@ def test_live_scanned_book(test_env, monkeypatch, tmp_path):
 def test_live_requirements_refuse_the_stub_provider(test_env, monkeypatch):
     monkeypatch.setenv("TRIBUNAL_LIVE_RUNTIME_CONFIG", str(test_env["runtime"]))
     assert any("use the stub provider" in m for m in missing_requirements())
+
+
+def test_live_variables_survive_the_env_clearing(test_env, monkeypatch, tmp_path):
+    pdf, cfg = tmp_path / "scan.pdf", tmp_path / "live.yaml"
+    pdf.write_bytes(b"%PDF-1.4")
+    cfg.write_text("x: 1")
+    monkeypatch.setattr(sys.modules[__name__], "_CAPTURED", {
+        "TRIBUNAL_LIVE_SCAN_PDF": str(pdf), "TRIBUNAL_LIVE_RUNTIME_CONFIG": str(cfg)})
+    restore_live_env(monkeypatch)
+    assert os.environ["TRIBUNAL_LIVE_SCAN_PDF"] == str(pdf)
+    assert not any("must name a readable PDF" in m for m in missing_requirements())
+    assert not any("must name a runtime config" in m for m in missing_requirements())
