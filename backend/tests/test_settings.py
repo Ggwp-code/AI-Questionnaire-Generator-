@@ -64,6 +64,19 @@ def test_service_mode_needs_url_on_every_profile(test_env, monkeypatch):
     assert "VERIFIER_URL is required when VERIFIER_MODE is 'service'" in problems_of()
 
 
+def test_hosted_service_mode_needs_token(test_env, monkeypatch):
+    rule = "VERIFIER_TOKEN is required when VERIFIER_MODE is 'service' on hosted profiles"
+    monkeypatch.setenv("VERIFIER_MODE", "service")
+    monkeypatch.setenv("VERIFIER_URL", "https://gateway.example/internal/verify")
+    assert load_settings().verifier_token is None  # local and test profiles may call an open local service
+    monkeypatch.setenv("APP_PROFILE", "staging")
+    assert rule in problems_of()
+    monkeypatch.setenv("VERIFIER_TOKEN", "")
+    assert rule in problems_of()
+    monkeypatch.setenv("VERIFIER_TOKEN", "t" * 40)
+    assert not any("VERIFIER_TOKEN" in p for p in problems_of())
+
+
 def test_verifier_token_is_redacted(test_env, monkeypatch):
     monkeypatch.setenv("VERIFIER_TOKEN", "verifier-token-value")
     assert "verifier-token-value" in load_settings().secret_values()

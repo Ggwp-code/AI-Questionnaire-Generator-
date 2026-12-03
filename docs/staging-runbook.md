@@ -23,9 +23,9 @@ queues, so a plain `wrangler deploy` (no `--env`) would register a second consum
 5. An OIDC application at your identity provider, with its issuer, audience and keys (JWKS) URL. For
    Cloudflare Access see section 3.
 6. The model provider key (`OPENAI_API_KEY`) and the three model ids the runtime configuration reads.
-7. The verifier service (`deploy/verifier.Dockerfile`) arrives with the question pipeline's hosted-verifier
-   task and is not on this branch. It is meant to run with no network, a read-only root, a size-capped `/tmp`,
-   a memory cap and a restart policy. Its Cloudflare configuration is defined by that task, not here.
+7. Nothing extra for the verifier: it runs as its own container (`VerifierContainer`, built from
+   `deploy/verifier.Dockerfile`) behind the same Worker, with Internet access disabled. It needs one more secret,
+   `VERIFIER_SERVICE_TOKEN` (section 2); see "Verifier container" in section 5.
 8. A staging hostname on a zone in your account.
 9. Cost to check against current Cloudflare pricing before deploying: the every-minute cron keeps the containers
    running (section 5), so plan for the ingest container and the API containers being on all the time, not only
@@ -48,6 +48,7 @@ deployment value: because no hostname or account value is committed, set it the 
 | `STORAGE_BACKEND` | var (committed) | `s3` |
 | `JOB_NOTIFY` | var (committed) | `cloudflare_queue` |
 | `API_POOL_SIZE` | var (committed) | number of API containers the Worker spreads requests over (2) |
+| `VERIFIER_POOL_SIZE` | var (committed) | number of verifier containers the Worker spreads verify requests over (4); see section 5 |
 | `RUNTIME_CONFIG` | var (committed) | `/app/config/runtime.example.yaml` (inside the image) |
 | `APP_NAME` | var | optional display name (default `Tribunal`) |
 | `INSTITUTION_NAME` | var | optional |
@@ -91,13 +92,17 @@ deployment value: because no hostname or account value is committed, set it the 
 | `TRIBUNAL_REASONER_MODEL` | var | model id for the reasoner role (required) |
 | `TRIBUNAL_OCR_LANGUAGE` | var | OCR language, default `eng`; the ingest image ships `eng` and `hin` |
 | `TRIBUNAL_WORKER_THREADS` | var | default 2 |
-| `VERIFIER_MODE` | var | `service` is required on hosted profiles |
-| `VERIFIER_URL` | var | required in service mode |
-| `VERIFIER_TOKEN` | secret | required by the verifier service; the API sends it to the verifier |
+| `VERIFIER_MODE` | var | `service` (required on hosted profiles) |
+| `VERIFIER_URL` | var | `https://<staging hostname>/internal/verify`, the gateway's internal verify route; the backend posts to `<VERIFIER_URL>/run` |
+| `VERIFIER_TOKEN` | secret | the same value as `INTERNAL_DISPATCH_TOKEN`; required on hosted profiles. The backend presents it to the gateway's `/internal/verify/run` |
+| `VERIFIER_SERVICE_TOKEN` | secret | a second random token of at least 32 characters, different from `INTERNAL_DISPATCH_TOKEN`. The Worker passes it to the verifier container as that container's `VERIFIER_TOKEN` and presents it on every run. It never reaches the API or ingest containers |
+| `VERIFIER_MAX_CPU_SECONDS`, `VERIFIER_MAX_WALL_SECONDS`, `VERIFIER_MAX_MEMORY_MB`, `VERIFIER_MAX_PROCESSES`, `VERIFIER_MAX_FILE_BYTES`, `VERIFIER_MAX_OUTPUT_BYTES` | var | optional caps the verifier service applies to every run; the defaults (10, 20, 1024, 16, 1048576, 65536) equal the verifier limits in `config/runtime.example.yaml`. They reach only the verifier container |
 
-The `VERIFIER_*` names are in `CONTAINER_ENV_NAMES` in `deploy/worker/src/containers.ts`, so they reach containers.
-Hosted profiles require `VERIFIER_MODE=service` and `VERIFIER_URL`, so containers refuse to start until a verifier
-service exists (the question pipeline's hosted-verifier task provides it).
+The `VERIFIER_MODE`, `VERIFIER_URL` and `VERIFIER_TOKEN` names are in `CONTAINER_ENV_NAMES` in
+`deploy/worker/src/containers.ts`, so they reach the API and ingest containers. Hosted profiles require
+`VERIFIER_MODE=service`, `VERIFIER_URL` and `VERIFIER_TOKEN`; a container refuses to start without them.
+The verifier container gets none of them: it receives only `VERIFIER_TOKEN` (the value of
+`VERIFIER_SERVICE_TOKEN`) and the `VERIFIER_MAX_*` names (`VERIFIER_ENV_NAMES` in `containers.ts`).
 
 `TRIBUNAL_ENV_FILE` (an env file path) is for local use and is not set on the Worker.
 
@@ -121,6 +126,10 @@ If staging sits behind Cloudflare Access:
 - `OIDC_AUDIENCE` = the application's AUD tag
 - `OIDC_JWKS_URL` = `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`
 - `OIDC_REQUIRE_EMAIL_VERIFIED` = `false`, because Access tokens carry no `email_verified` claim.
+- The backend calls the verifier through `https://<staging hostname>/internal/verify/run` with no Access
+  credentials, so Access must not block that one path. Add a separate Access application for that path with a
+  Bypass policy (https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/,
+  "Bypass a public endpoint"); the gateway still answers 404 to any request without the dispatch token.
 
 ## 4. Migrate the staging database
 
@@ -130,7 +139,8 @@ with these changes, because the in-image paths do not exist there:
 
 - `RUNTIME_CONFIG` points to a local copy, for example `backend/config/runtime.example.yaml`.
 - `PDF_FONT_REGULAR` (required on hosted profiles) and `PDF_FONT_BOLD`, if set, point to font files that exist on this machine.
-- `VERIFIER_MODE` = `service` and `VERIFIER_URL` set to the verifier service's address (the staging profile rejects anything else); any URL works for these two commands, which do not call the verifier.
+- `VERIFIER_MODE` = `service`, `VERIFIER_URL` set to the verifier route's address and `VERIFIER_TOKEN` set (the
+  staging profile rejects anything else); any URL and token work for these two commands, which do not call the verifier.
 - For `check-config`, which also loads the runtime configuration: `TRIBUNAL_WRITER_MODEL`, `TRIBUNAL_REVIEWER_MODEL`,
   `TRIBUNAL_REASONER_MODEL` and `OPENAI_API_KEY`.
 
@@ -154,9 +164,9 @@ Take a snapshot of the database (your provider's backup or point-in-time marker)
 The Worker serves `frontend/dist` as static assets and sends `/api/*` and `/internal/*` through itself.
 Any `/internal/*` request from outside is answered 404 by the gateway.
 
-`wrangler deploy` (including `--dry-run`) builds the two container images (`deploy/api.Dockerfile`,
-`deploy/ingest.Dockerfile`, `linux/amd64`, build context the repository root), so the machine running it needs a
-running Docker daemon. On a host without Docker, run the dry run in CI or on a machine that has it.
+`wrangler deploy` (including `--dry-run`) builds the three container images (`deploy/api.Dockerfile`,
+`deploy/ingest.Dockerfile`, `deploy/verifier.Dockerfile`, `linux/amd64`, build context the repository root), so the
+machine running it needs a running Docker daemon. On a host without Docker, run the dry run in CI or on a machine that has it.
 
 The config sets `workers_dev` and `preview_urls` to false (top level and `env.staging`), so the Worker is
 reachable only through the hostname you attach below, not a `workers.dev` or preview address. Confirm this in the
@@ -171,7 +181,53 @@ started with (`containers.ts` passes the environment in `container.start`). The 
 minutes, but the cron (`* * * * *`) calls the containers every minute, so they do not idle-stop while it runs. A
 changed secret or var therefore reaches a container only when it is stopped (stop the container instances in the
 dashboard, and confirm by checking behaviour afterwards) or when a new version is deployed. The repo has no command
-that restarts them.
+that restarts them. The cron does not call the verifier containers, so they stop 15 minutes after their last run;
+after rotating `VERIFIER_SERVICE_TOKEN`, stop them too, or runs fail until they do.
+
+### Verifier container
+
+The verifier runs model-written programs, so it is kept away from everything else:
+
+- Internet access is off. The Worker starts it with `enableInternet: false` (the Durable Object Container API:
+  https://developers.cloudflare.com/containers/api/durable-object-container/#start; "To block a destination on every
+  port, start the container with enableInternet: false":
+  https://developers.cloudflare.com/containers/configuration/outbound-traffic/) and registers no outbound handler,
+  so no request leaves it (https://developers.cloudflare.com/sandbox/concepts/security/). The code passes it
+  explicitly rather than relying on the default; the Containers migration guide notes that the older `Container`
+  class allowed Internet access by default
+  (https://developers.cloudflare.com/containers/guides/migrate-to-durable-object-container-api/).
+- Its environment is only `VERIFIER_TOKEN` and `VERIFIER_MAX_*` (no database URL, keys or other tokens). The
+  Worker refuses to start it when `VERIFIER_SERVICE_TOKEN` is unset or equal to `INTERNAL_DISPATCH_TOKEN`, so a
+  program that took over the container cannot learn the token that drives job drains.
+- It is reachable only through the gateway: `POST /internal/verify/run` with `Authorization: Bearer
+  <INTERNAL_DISPATCH_TOKEN>`. The gateway forwards only the body to the container's `/run`, with
+  `VERIFIER_SERVICE_TOKEN` in place of the caller's header. Any other method, path under `/internal/`, or missing
+  or wrong token gets 404.
+- The local `docker run` flags in the header of `deploy/verifier.Dockerfile` (`--read-only`, the size-capped `/tmp`
+  tmpfs, `--memory`, `--restart`) do not apply on Cloudflare. The instance type sets the memory and disk bounds,
+  and the Worker starts a stopped container again on the next request.
+
+Sizing. The verifier runs as `standard-1`: 1/2 vCPU, 4 GiB memory, 8 GB disk
+(https://developers.cloudflare.com/containers/platform/limits/). `VERIFIER_MAX_MEMORY_MB` and the example
+configuration's `memory_mb` are both 1024, an address-space cap on each program process. One process at that cap
+plus the service and `tini` (tens of MiB) needs about 1.1 GiB of the 4 GiB, leaving about 2.9 GiB. As with
+`--memory` locally, the instance's 4 GiB is the outer bound on a whole run (up to `max_processes` processes plus
+shared memory). Exceeding it fails the run; if the kernel kills the service too, the container exits, that slot ends
+`needs_review`, and the next request starts the container again. Keep `VERIFIER_MAX_MEMORY_MB` under about 3000 on
+`standard-1`, or choose a larger instance in `containers.ts`. `basic` (1 GiB) cannot hold one process at the cap, and
+the runtime does not accept it for `ctx.container.start()` anyway
+(https://developers.cloudflare.com/containers/configuration/scheduling-policy/). At 1/2 vCPU, `cpu_seconds` 10 needs
+about 20 s of wall time, the same as `wall_seconds` 20, so either limit can end a CPU-bound run.
+
+Pool size. The service runs one program at a time per container; a second request waits for the first. Generation
+verifies on at most `per_paper` (2, `config/runtime.example.yaml`) threads per paper, so `VERIFIER_POOL_SIZE` 4 is one
+verifier per thread when each of the two API containers (`API_POOL_SIZE`) generates one paper. More papers at once
+share the four, picked at random per request, so two runs can meet on one container. Nothing waits without bound: the
+backend gives up after `wall_seconds` + 10 s (30 s), and a verifier that is busy, still starting (the Worker waits up
+to 60 s for it) or down ends that slot `needs_review` with a reason containing `verifier service unavailable`. In the paper-speed
+benchmark (section 6), count those slots; if there are any, raise `VERIFIER_POOL_SIZE`. Each verifier container keeps
+running until 15 minutes after its last run, so up to `VERIFIER_POOL_SIZE` `standard-1` instances run while papers are
+generated; check that against current pricing.
 
 ### Queue consumers and concurrency
 
@@ -209,7 +265,33 @@ Run these from another device at the staging hostname:
    The example runtime configuration sets the lease to 900 s, so a resume can take up to 15 minutes.
 9. Repeat the paper-speed benchmark with cold containers and a concurrent OCR upload: five simultaneous ten-question
    papers from indexed chapters while a long scanned book is ingested. Target p95 under 30 seconds to the first reviewed question and under
-   two minutes for a complete reviewable draft. Record the numbers.
+   two minutes for a complete reviewable draft. Record the numbers, and the number of slots that ended
+   `needs_review` because the verifier service was unavailable (section 5, "Pool size").
+10. A verifier program cannot reach the Internet. On a trusted machine, put the header line
+    `Authorization: Bearer <INTERNAL_DISPATCH_TOKEN>` in a file outside the repository (here
+    `~/tribunal-dispatch.header`), so the token stays off the command line, and build a request whose program tries
+    to connect out:
+
+        python3 - > ~/egress.json <<'EOF'
+        import json
+        program = """
+        import json, socket
+        reached = {}
+        for host in ("1.1.1.1", "example.com"):
+            try:
+                socket.create_connection((host, 443), timeout=5).close()
+                reached[host] = True
+            except OSError:
+                reached[host] = False
+        print(json.dumps(reached))
+        """
+        print(json.dumps({"program": program}))
+        EOF
+        curl -sS -X POST https://<staging hostname>/internal/verify/run \
+          -H @"$HOME/tribunal-dispatch.header" -H "Content-Type: application/json" --data @"$HOME/egress.json"
+
+    Pass: status `ok` and `last_line` `{"1.1.1.1": false, "example.com": false}`. Any `true` means the verifier can
+    reach the Internet: stop and do not promote. Then send the same request without the header file; it must get 404.
 
 Promote to production only after all pass.
 

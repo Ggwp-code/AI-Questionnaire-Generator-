@@ -1,7 +1,7 @@
-import { ApiContainer, IngestContainer, type Env } from "./containers";
-import { drainRequest, kindsForQueue, route } from "./dispatch";
+import { ApiContainer, IngestContainer, VerifierContainer, type Env } from "./containers";
+import { authorized, drainRequest, kindsForQueue, route, verifyRequest } from "./dispatch";
 
-export { ApiContainer, IngestContainer };
+export { ApiContainer, IngestContainer, VerifierContainer };
 
 // Queue consumers and cron triggers get 15 minutes of wall time. A drain stops starting jobs after
 // this many seconds but finishes the one it is running (OCR is capped at 600 s), after up to 60 s of
@@ -9,9 +9,17 @@ export { ApiContainer, IngestContainer };
 const DRAIN_MAX_SECONDS = 180;
 const QUEUES = ["tribunal-ingestion", "tribunal-generation"];
 
+function poolIndex(size: string | undefined, fallback: number): number {
+  return Math.floor(Math.random() * Math.max(1, Math.floor(Number(size)) || fallback));
+}
+
 function apiContainer(env: Env) {
-  const size = Math.max(1, Math.floor(Number(env.API_POOL_SIZE)) || 2);
-  return env.API_CONTAINER.getByName(`api-${Math.floor(Math.random() * size)}`);
+  return env.API_CONTAINER.getByName(`api-${poolIndex(env.API_POOL_SIZE, 2)}`);
+}
+
+// Each verifier runs one program at a time; the runbook explains the pool size.
+function verifierContainer(env: Env) {
+  return env.VERIFIER_CONTAINER.getByName(`verifier-${poolIndex(env.VERIFIER_POOL_SIZE, 4)}`);
 }
 
 async function drain(queue: string, env: Env): Promise<boolean> {
@@ -30,8 +38,14 @@ async function drain(queue: string, env: Env): Promise<boolean> {
 
 export default {
   async fetch(request, env) {
-    if (route(new URL(request.url).pathname) === "api") return apiContainer(env).fetch(request);
-    // /internal/* is never public; every other path was already left to Static Assets.
+    const where = route(new URL(request.url).pathname);
+    if (where === "api") return apiContainer(env).fetch(request);
+    // The backend's verifier calls; like the rest of /internal/*, a 404 to anyone without the dispatch token.
+    const caller = request.headers.get("authorization");
+    if (where === "verify" && request.method === "POST" && authorized(caller, env.INTERNAL_DISPATCH_TOKEN)) {
+      return verifierContainer(env).fetch(verifyRequest(await request.arrayBuffer(), env.VERIFIER_SERVICE_TOKEN ?? ""));
+    }
+    // Every other /internal/* path is never public; every other path was already left to Static Assets.
     return new Response("Not found", { status: 404 });
   },
 

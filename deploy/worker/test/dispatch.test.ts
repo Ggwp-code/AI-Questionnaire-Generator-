@@ -1,10 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 
-// The Workers runtime module does not exist under Node; the container classes are not exercised here.
-vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
+// The Workers runtime module does not exist under Node; this stand-in keeps ctx and env as the real base class does.
+vi.mock("cloudflare:workers", () => ({
+  DurableObject: class {
+    constructor(
+      protected ctx: unknown,
+      protected env: unknown,
+    ) {}
+  },
+}));
 
-import { CONTAINER_ENV_NAMES, containerEnv, type Env } from "../src/containers";
-import { drainRequest, kindsForQueue, route } from "../src/dispatch";
+import { CONTAINER_ENV_NAMES, containerEnv, VerifierContainer, VERIFIER_ENV_NAMES, type Env } from "../src/containers";
+import { drainRequest, kindsForQueue, route, verifyRequest } from "../src/dispatch";
 import worker from "../src/index";
 
 type Call = { name: string; request: Request };
@@ -19,9 +26,64 @@ function fakeEnv(status = 200) {
       },
     }),
   };
-  const env = { API_CONTAINER: namespace, INGEST_CONTAINER: namespace, INTERNAL_DISPATCH_TOKEN: "test-token" };
+  const env = {
+    API_CONTAINER: namespace,
+    INGEST_CONTAINER: namespace,
+    VERIFIER_CONTAINER: namespace,
+    INTERNAL_DISPATCH_TOKEN: "test-token",
+    VERIFIER_SERVICE_TOKEN: "service-token",
+  };
   return { env: env as unknown as Env, calls };
 }
+
+function verifyCall(headers: Record<string, string>, method = "POST", path = "/internal/verify/run") {
+  return new Request<unknown, IncomingRequestCfProperties>(`https://gateway.test${path}`, {
+    method,
+    headers,
+    body: method === "GET" ? undefined : JSON.stringify({ program: "print(1)", limits: {} }),
+  });
+}
+
+function fakeContainerState() {
+  const started: ContainerStartupOptions[] = [];
+  const forwarded: Request[] = [];
+  const container = {
+    running: false,
+    images: { base: "verifier-image" },
+    start(options: ContainerStartupOptions) {
+      started.push(options);
+      container.running = true;
+    },
+    monitor: () => new Promise<void>(() => {}),
+    setInactivityTimeout: async () => {},
+    getTcpPort: () => ({
+      fetch: async (input: Request | string) => {
+        if (typeof input === "string") return new Response("Not found", { status: 404 }); // the readiness probe
+        forwarded.push(input);
+        return Response.json({ status: "ok", last_line: "{}", stderr_tail: "" });
+      },
+    }),
+  };
+  const ctx = { container, waitUntil: () => {}, blockConcurrencyWhile: (fn: () => unknown) => fn() };
+  return { ctx: ctx as unknown as DurableObjectState, started, forwarded };
+}
+
+// Every secret and var the Worker can hold; the verifier container may see only its own two.
+const FULL_WORKER_ENV = {
+  DATABASE_URL: "postgresql://u:p@db/x",
+  SIGNING_SECRET: "signing-secret",
+  OPENAI_API_KEY: "provider-key",
+  S3_SECRET_ACCESS_KEY: "s3-secret",
+  CF_API_TOKEN: "cf-token",
+  INTERNAL_DISPATCH_TOKEN: "test-token",
+  VERIFIER_TOKEN: "test-token",
+  VERIFIER_URL: "https://gateway.test/internal/verify",
+  VERIFIER_MODE: "service",
+  VERIFIER_SERVICE_TOKEN: "service-token",
+  VERIFIER_POOL_SIZE: "4",
+  VERIFIER_MAX_MEMORY_MB: "1024",
+  API_POOL_SIZE: "2",
+};
 
 function fakeBatch(queue: string) {
   return { queue, messages: [], ackAll: vi.fn(), retryAll: vi.fn() };
@@ -37,6 +99,9 @@ async function runQueue(queue: string, status: number) {
 describe("route", () => {
   it("separates internal, api and asset paths", () => {
     expect(route("/internal/drain")).toBe("internal");
+    expect(route("/internal/verify/run")).toBe("verify");
+    expect(route("/internal/verify")).toBe("internal");
+    expect(route("/internal/verify/run/x")).toBe("internal");
     expect(route("/api/papers")).toBe("api");
     expect(route("/")).toBe("assets");
   });
@@ -63,6 +128,73 @@ describe("fetch", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].name).toMatch(/^api-[01]$/);
     expect(calls[0].request).toBe(request);
+  });
+});
+
+describe("verify route", () => {
+  it("forwards an authorized POST to a verifier container with the verifier's own token", async () => {
+    const { env, calls } = fakeEnv();
+    const response = await worker.fetch(verifyCall({ authorization: "Bearer test-token" }), env);
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    const { name, request } = calls[0];
+    expect(name).toMatch(/^verifier-[0-3]$/);
+    expect(request.method).toBe("POST");
+    expect(request.url).toBe("http://container/run");
+    expect(request.headers.get("authorization")).toBe("Bearer service-token");
+    expect(await request.json()).toEqual({ program: "print(1)", limits: {} });
+  });
+
+  it.each([
+    ["no token", {}, "POST", "/internal/verify/run"],
+    ["a wrong token", { authorization: "Bearer wrong-token" }, "POST", "/internal/verify/run"],
+    ["the token with extra text", { authorization: "Bearer test-token2" }, "POST", "/internal/verify/run"],
+    ["the verifier's own token", { authorization: "Bearer service-token" }, "POST", "/internal/verify/run"],
+    ["GET with the token", { authorization: "Bearer test-token" }, "GET", "/internal/verify/run"],
+    ["another /internal path with the token", { authorization: "Bearer test-token" }, "POST", "/internal/verify"],
+    ["a longer /internal path with the token", { authorization: "Bearer test-token" }, "POST", "/internal/verify/run/x"],
+  ])("answers 404 to %s without reaching a container", async (_label, headers, method, path) => {
+    const { env, calls } = fakeEnv();
+    const response = await worker.fetch(verifyCall(headers, method, path), env);
+    expect(response.status).toBe(404);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("answers 404 when the Worker has no dispatch token set", async () => {
+    const { env, calls } = fakeEnv();
+    delete (env as { INTERNAL_DISPATCH_TOKEN?: string }).INTERNAL_DISPATCH_TOKEN;
+    for (const authorization of ["Bearer ", "Bearer undefined", ""]) {
+      const response = await worker.fetch(verifyCall({ authorization }), env);
+      expect(response.status).toBe(404);
+    }
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("VerifierContainer", () => {
+  it("starts with internet disabled and only its allow-listed environment", async () => {
+    const { ctx, started, forwarded } = fakeContainerState();
+    const verifier = new VerifierContainer(ctx, FULL_WORKER_ENV as unknown as Env);
+    const response = await verifier.fetch(verifyRequest(new ArrayBuffer(0), "service-token"));
+    expect(response.status).toBe(200);
+    expect(started).toHaveLength(1);
+    const options = started[0];
+    expect(options.enableInternet).toBe(false);
+    expect(options.instance).toBe("standard-1");
+    expect(options.image).toBe("verifier-image");
+    expect(Object.keys(options.env ?? {}).every((name) => (VERIFIER_ENV_NAMES as readonly string[]).includes(name))).toBe(true);
+    expect(options.env).toEqual({ VERIFIER_TOKEN: "service-token", VERIFIER_MAX_MEMORY_MB: "1024" });
+    expect(forwarded.map((r) => r.url)).toEqual(["http://container/run"]);
+  });
+
+  it.each([
+    ["is not set", { VERIFIER_SERVICE_TOKEN: undefined }],
+    ["equals the dispatch token", { VERIFIER_SERVICE_TOKEN: "test-token" }],
+  ])("does not start when VERIFIER_SERVICE_TOKEN %s", async (_label, override) => {
+    const { ctx, started } = fakeContainerState();
+    const verifier = new VerifierContainer(ctx, { ...FULL_WORKER_ENV, ...override } as unknown as Env);
+    await expect(verifier.fetch(verifyRequest(new ArrayBuffer(0), "x"))).rejects.toThrow(/VERIFIER_SERVICE_TOKEN/);
+    expect(started).toHaveLength(0);
   });
 });
 

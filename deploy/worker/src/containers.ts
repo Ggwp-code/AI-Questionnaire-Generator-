@@ -3,8 +3,11 @@ import { DurableObject } from "cloudflare:workers";
 export interface Env {
   API_CONTAINER: DurableObjectNamespace<ApiContainer>;
   INGEST_CONTAINER: DurableObjectNamespace<IngestContainer>;
+  VERIFIER_CONTAINER: DurableObjectNamespace<VerifierContainer>;
   INTERNAL_DISPATCH_TOKEN?: string;
+  VERIFIER_SERVICE_TOKEN?: string;
   API_POOL_SIZE?: string;
+  VERIFIER_POOL_SIZE?: string;
 }
 
 // Every name tribunal.settings reads (Settings fields upper-cased, plus TRIBUNAL_ENV_FILE), and the
@@ -39,6 +42,24 @@ export function containerEnv(env: object, names: readonly string[]): Record<stri
   return picked;
 }
 
+// The verifier container's whole environment: its own token (from VERIFIER_SERVICE_TOKEN) and the limits
+// that service.py reads. No other secret or var reaches it.
+const VERIFIER_LIMIT_NAMES = [
+  "VERIFIER_MAX_CPU_SECONDS", "VERIFIER_MAX_WALL_SECONDS", "VERIFIER_MAX_MEMORY_MB",
+  "VERIFIER_MAX_PROCESSES", "VERIFIER_MAX_FILE_BYTES", "VERIFIER_MAX_OUTPUT_BYTES",
+] as const;
+export const VERIFIER_ENV_NAMES = ["VERIFIER_TOKEN", ...VERIFIER_LIMIT_NAMES] as const;
+
+export function verifierEnv(env: Env): Record<string, string> {
+  const token = env.VERIFIER_SERVICE_TOKEN;
+  // A program that took over the verifier must not learn the token that drives job drains.
+  if (!token || token === env.INTERNAL_DISPATCH_TOKEN) {
+    throw new Error("VERIFIER_SERVICE_TOKEN must be set and differ from INTERNAL_DISPATCH_TOKEN");
+  }
+  // The Worker's own VERIFIER_TOKEN is the backend's copy of the dispatch token; it is never copied here.
+  return { ...containerEnv(env, VERIFIER_LIMIT_NAMES), VERIFIER_TOKEN: token };
+}
+
 const PORT = 8080;
 const READY_TIMEOUT_MS = 60_000;
 // Longer than the longest job (OCR is capped at 600 s), so a job whose caller was cut off still finishes.
@@ -47,6 +68,8 @@ const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
 // Follows https://developers.cloudflare.com/containers/get-started/ (Durable Object Container API).
 abstract class TribunalContainer extends DurableObject<Env> {
   protected abstract readonly instance: "standard-1" | "standard-2";
+  // PostgreSQL, object storage, the identity provider and the model provider are all outside.
+  protected readonly enableInternet: boolean = true;
   private starting: Promise<void> | undefined;
   private monitoring: Promise<void> | undefined;
 
@@ -80,9 +103,8 @@ abstract class TribunalContainer extends DurableObject<Env> {
       container.start({
         image: container.images.base,
         instance: this.instance,
-        // PostgreSQL, object storage, the identity provider and the model provider are all outside.
-        enableInternet: true,
-        env: containerEnv(this.env, CONTAINER_ENV_NAMES),
+        enableInternet: this.enableInternet,
+        env: this.startEnv(),
       });
     }
     this.observeExit();
@@ -94,13 +116,21 @@ abstract class TribunalContainer extends DurableObject<Env> {
       try {
         const response = await port.fetch("http://container/healthz", { signal: AbortSignal.timeout(1000) });
         await response.body?.cancel();
-        if (response.ok) return;
+        if (this.isReady(response)) return;
       } catch {
         // Not listening yet.
       }
       await scheduler.wait(500);
     }
     throw new Error(`container did not answer /healthz on port ${PORT} within ${READY_TIMEOUT_MS / 1000} s`);
+  }
+
+  protected startEnv(): Record<string, string> {
+    return containerEnv(this.env, CONTAINER_ENV_NAMES);
+  }
+
+  protected isReady(response: Response): boolean {
+    return response.ok;
   }
 
   private observeExit(): void {
@@ -121,4 +151,23 @@ export class ApiContainer extends TribunalContainer {
 
 export class IngestContainer extends TribunalContainer {
   protected readonly instance = "standard-2";
+}
+
+// Runs model-written programs (deploy/verifier.Dockerfile). enableInternet: false starts it without Internet
+// access, and no outbound handler is registered, so nothing it sends leaves the container:
+// https://developers.cloudflare.com/containers/api/durable-object-container/#start and
+// https://developers.cloudflare.com/containers/configuration/outbound-traffic/
+// standard-1 (4 GiB) holds a run at the 1024 MiB per-process cap with room for the service; see the runbook.
+export class VerifierContainer extends TribunalContainer {
+  protected readonly instance = "standard-1";
+  protected readonly enableInternet = false;
+
+  protected startEnv(): Record<string, string> {
+    return verifierEnv(this.env);
+  }
+
+  // The service answers 404 to everything but POST /run, so any reply means it is listening.
+  protected isReady(): boolean {
+    return true;
+  }
 }

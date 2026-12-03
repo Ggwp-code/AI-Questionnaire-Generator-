@@ -11,7 +11,9 @@ def test_runbook_names_every_hosted_setting():
     yaml_text = (ROOT / "backend" / "config" / "runtime.example.yaml").read_text(encoding="utf-8")
     names = {field.upper() for field in Settings.model_fields}
     names |= set(re.findall(r"TRIBUNAL_[A-Z_]+", yaml_text))
-    names |= {"OPENAI_API_KEY", "API_POOL_SIZE"}
+    names |= {"OPENAI_API_KEY", "API_POOL_SIZE", "VERIFIER_POOL_SIZE", "VERIFIER_SERVICE_TOKEN"}
+    ts = (ROOT / "deploy" / "worker" / "src" / "containers.ts").read_text(encoding="utf-8")
+    names |= set(re.findall(r'"(VERIFIER_MAX_[A-Z_]+)"', ts))
     names.discard("TRIBUNAL_ENV_FILE")
     missing = sorted(n for n in names if not re.search(rf"\b{n}\b", runbook))
     assert not missing, f"docs/staging-runbook.md does not name: {missing}"
