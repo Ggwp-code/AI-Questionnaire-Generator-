@@ -38,7 +38,7 @@ For now this is a showcase (a portfolio project) with a handful of users, well i
 - A domain added to the instructor's Cloudflare account (free plan) for the tunnel hostname and the Access application. Zero Trust free plan: check its user limit against the department size.
 - The model provider key is a paid usage cost in every option.
 - Existing images: `deploy/api.Dockerfile` (backend with openai, s3, postgres extras; `tribunal serve`), `deploy/ingest.Dockerfile` (OCR tools, backend with s3 and postgres extras only), `deploy/verifier.Dockerfile` (the sandbox service; programs run as uid 10001, kill helper 10002; api and ingest images use uid 10010). The CI-built staging images must not change behaviour.
-- Facts from the code on `feat/pilot-integration`: `JOB_NOTIFY=none` (the default) makes the worker poll the database, so no queue is needed; `tribunal worker` runs every job kind; stored files reach browsers only through the API (`/api/documents/{id}/file` and the export routes), never through direct storage links; the API can serve a built frontend directory (`SERVE_FRONTEND_DIR`); the verifier is called only from generation jobs, which run in the worker, never from API requests; hosted profiles currently require `STORAGE_BACKEND=s3` because container disks are temporary (`backend/src/tribunal/settings.py`, `consistency_problems`).
+- Facts from the code on `feat/pilot-integration`: `JOB_NOTIFY=none` (the default) makes the worker poll the database, so no queue is needed; `tribunal worker` runs every job kind; stored files reach browsers only through the API (`/api/documents/{id}/file` and the export routes), never through direct storage links; `SERVE_FRONTEND_DIR` is declared in Settings but nothing uses it yet (corrected 2026-12-05: the API does not serve a frontend today, so serving it is part of the code change below); the verifier is called only from generation jobs, which run in the worker, never from API requests; hosted profiles currently require `STORAGE_BACKEND=s3` because container disks are temporary (`backend/src/tribunal/settings.py`, `consistency_problems`).
 
 ## Approaches considered
 
@@ -62,7 +62,13 @@ For now this is a showcase (a portfolio project) with a handful of users, well i
 - `data` and `sandbox` are internal networks (no route to the Internet). `sandbox` holds only `worker` and `verifier`; since the worker listens on no port, a verifier program can reach nothing. `db` is never on `sandbox` or `egress`.
 - No service publishes a port on the host. Operators reach the API only through the tunnel (or `docker compose exec`).
 
-### The one code change: local storage on a persistent disk
+### Code changes
+
+1. Serve the built frontend: when `SERVE_FRONTEND_DIR` is set, the API serves that directory at `/` (index.html and its assets), after the API routes so `/api/*` and `/healthz` are unaffected; the frontend uses hash routes, so no fallback route is needed.
+
+2. Local storage on a persistent disk (below).
+
+### Local storage on a persistent disk
 
 Add a setting `STORAGE_LOCAL_PERSISTENT` (boolean, default false). On hosted profiles, `STORAGE_BACKEND=local` is accepted only when it is true (and `STORAGE_LOCAL_ROOT` is set); otherwise the existing "must be s3" problem stays. Tests cover both cases. It must also appear wherever the staging tests require every Settings name: the runbook test (`docs/staging-runbook.md`, as an unused row) and the container allow-list test (`deploy/worker/src/containers.ts`, or an explicit exclusion there, since the Cloudflare path never sets it).
 
