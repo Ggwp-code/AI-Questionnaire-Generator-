@@ -72,16 +72,39 @@ def test_verifier_hardening():
     assert set(v["environment"]) == {"VERIFIER_TOKEN"}
 
 
+def _plain(v):
+    return re.sub(r":\?[^}]*", "", v)
+
+
 def test_api_and_worker_share_settings():
-    api, worker = _env("api"), _env("worker")
-    assert api == worker
+    api, worker, migrate = _env("api"), _env("worker"), _env("migrate")
+    assert worker == migrate
+    # the worker image has no frontend, so only the API gets SERVE_FRONTEND_DIR
+    assert "SERVE_FRONTEND_DIR" not in worker
+    assert api == {**worker, "SERVE_FRONTEND_DIR": "/app/frontend"}
     for k, v in FIXED.items():
         assert api[k] == v, k
-    assert api["SERVE_FRONTEND_DIR"] == "/app/frontend"
-    assert api["DATABASE_URL"].startswith("postgresql+psycopg://tribunal:${POSTGRES_PASSWORD")
-    assert api["DATABASE_URL"].endswith("@db:5432/tribunal")
+    exact = {
+        "OIDC_ISSUER": "https://${ACCESS_TEAM}.cloudflareaccess.com",
+        "OIDC_JWKS_URL": "https://${ACCESS_TEAM}.cloudflareaccess.com/cdn-cgi/access/certs",
+        "OIDC_AUDIENCE": "${ACCESS_AUD}",
+        "ADMIN_EMAILS": "${ADMIN_EMAILS}",
+        "DATABASE_URL": "postgresql+psycopg://tribunal:${POSTGRES_PASSWORD}@db:5432/tribunal",
+    }
+    for k, v in exact.items():
+        assert _plain(api[k]) == v, k
     for svc in ("api", "worker"):
         assert "storage:/data/storage" in _compose()["services"][svc]["volumes"]
+
+
+def test_no_isolation_bypass():
+    banned = {"network_mode", "privileged", "cap_add", "expose", "extra_hosts", "pid", "ipc",
+              "userns_mode", "devices"}
+    c = _compose()
+    for name, svc in c["services"].items():
+        assert not banned & set(svc), name
+        assert not any("docker.sock" in str(v) for v in svc.get("volumes", [])), name
+    assert c["services"]["cloudflared"]["networks"] == ["egress"]
 
 
 def test_startup_order():

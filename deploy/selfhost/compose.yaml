@@ -28,7 +28,6 @@ x-app-env: &app-env
   TRIBUNAL_REASONER_MODEL: ${TRIBUNAL_REASONER_MODEL:?TRIBUNAL_REASONER_MODEL is required}
   ADMIN_EMAILS: ${ADMIN_EMAILS:?ADMIN_EMAILS is required}
   ALLOW_STUB_PROVIDER: ${ALLOW_STUB_PROVIDER:-false}
-  SERVE_FRONTEND_DIR: /app/frontend
 
 services:
   db:
@@ -65,7 +64,9 @@ services:
       dockerfile: deploy/api.Dockerfile
     command: ["tribunal", "serve"]
     restart: unless-stopped
-    environment: *app-env
+    environment:
+      <<: *app-env
+      SERVE_FRONTEND_DIR: /app/frontend
     volumes:
       - storage:/data/storage
     depends_on:
