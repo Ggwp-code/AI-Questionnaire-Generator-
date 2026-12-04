@@ -161,6 +161,8 @@ def consistency_problems(s: Settings) -> list[str]:
             problems.append("PDF_FONT_REGULAR is required on hosted profiles")
         if s.verifier_mode != "service":
             problems.append("VERIFIER_MODE must be 'service' on hosted profiles")
+        elif not s.verifier_token:
+            problems.append("VERIFIER_TOKEN is required when VERIFIER_MODE is 'service' on hosted profiles")
 
     if s.verifier_mode == "service" and not s.verifier_url:
         problems.append("VERIFIER_URL is required when VERIFIER_MODE is 'service'")

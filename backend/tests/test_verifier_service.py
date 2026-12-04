@@ -319,3 +319,68 @@ def test_failed_return_to_root_fails_closed():
     )
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10)
     assert r.returncode == 1 and "could not return to euid 0" in r.stderr and "Traceback" not in r.stderr
+
+
+
+# Startup check against a fake root: the check judges owner and mode bits, so the test user can build every case.
+FREE_ID = 2 ** 22 + 3  # no file here belongs to this uid or gid
+CLEAN = {"tmp": 0o1777, "tmp/verifier-x": 0o777, "dev": 0o755, "dev/shm": 0o1777, "dev/mqueue": 0o1777,
+         "proc": 0o777, "proc/1": 0o777, "sys": 0o777, "etc": 0o755, "var/tmp": 0o1755, "run/lock": 0o1755}
+NEVER_NAMED = ("tmp", "tmp/verifier-x", "dev/shm", "dev/mqueue", "proc", "proc/1", "sys")
+
+
+def _fake_root(root: Path, modes: dict[str, int]) -> str:
+    for rel, mode in modes.items():
+        (root / rel).mkdir(parents=True, exist_ok=True)
+        (root / rel).chmod(mode)
+    return str(root)
+
+
+def test_startup_check_accepts_a_root_open_only_in_the_run_area(tmp_path):
+    root = _fake_root(tmp_path, CLEAN)
+    (tmp_path / "var" / "lock").symlink_to("../tmp")  # a link is not followed: its own mode bits mean nothing
+    assert service.writable_outside_run_area(root, FREE_ID, FREE_ID) == []
+    service.refuse_writable_outside_run_area(root, FREE_ID, FREE_ID)
+
+
+@pytest.mark.parametrize("rel, kind, mode", [
+    ("var/tmp", "dir", 0o1777),  # world-writable, as python:3.12-slim ships it
+    ("run/lock", "dir", 0o1777),
+    ("tmpx", "dir", 0o1777),  # a sibling named like the run area is not the run area
+    ("srv/own", "owner", 0o500),  # owned by the sandbox uid, which can chmod it
+    ("opt/shared", "group", 0o770),  # group-writable for the sandbox gid
+    ("etc/open.conf", "file", 0o666),  # a world-writable file outlives the run as well
+])
+def test_startup_check_finds_what_the_sandbox_can_write_outside_the_run_area(tmp_path, rel, kind, mode):
+    root = _fake_root(tmp_path, CLEAN)
+    path = tmp_path / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "file":
+        path.write_text("")
+    else:
+        path.mkdir(exist_ok=True)
+    path.chmod(mode)
+    uid = os.getuid() if kind == "owner" else FREE_ID  # the test user owns every path here
+    gid = os.getgid() if kind == "group" else FREE_ID
+    found = service.writable_outside_run_area(root, uid, gid)
+    assert str(path) in found and not {f"{root}/{area}" for area in NEVER_NAMED} & set(found)
+    if kind != "owner":
+        assert found == [str(path)]
+    path.chmod(0o700)
+
+
+def test_startup_check_refuses_to_serve_in_one_line(tmp_path):
+    root = _fake_root(tmp_path, {**CLEAN, "var/tmp": 0o1777})
+    with pytest.raises(SystemExit) as exc:
+        service.refuse_writable_outside_run_area(root, FREE_ID, FREE_ID)
+    assert f"{root}/var/tmp" in str(exc.value) and "\n" not in str(exc.value)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can list a directory with mode 000")
+def test_startup_check_fails_closed_when_it_cannot_look(tmp_path):
+    root = _fake_root(tmp_path, {**CLEAN, "hidden": 0o000})
+    try:
+        with pytest.raises(SystemExit, match="could not check"):
+            service.refuse_writable_outside_run_area(root, FREE_ID, FREE_ID)
+    finally:
+        (tmp_path / "hidden").chmod(0o700)

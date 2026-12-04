@@ -1,8 +1,9 @@
 """Isolation checks against a running verifier image.
 
-CI (job verifier-image in .github/workflows/backend.yml) starts the image with the documented flags
-(no network, read-only root, tmpfs /tmp) and runs this module inside the container's network
-namespace, so the service is reachable on loopback. VERIFIER_TOKEN must match the container's.
+CI (job verifier-image in .github/workflows/backend.yml) runs this module twice, inside each container's
+network namespace so the service is reachable on loopback: against the image started with the documented
+flags (no network, read-only root, tmpfs /tmp), and in the shape Cloudflare runs it (no network, but a
+writable root and no tmpfs). VERIFIER_TOKEN must match the container's.
 """
 
 import json
@@ -205,11 +206,27 @@ def write(path):
         return "written"
     except OSError as exc:
         return type(exc).__name__
-paths = ["/x", "/etc/x", "/root/x", "/var/tmp/x", "/app/tribunal/verifier/x.py", sysconfig.get_paths()["purelib"] + "/x.py"]
+paths = ["/x", "/etc/x", "/root/x", "/var/tmp/x", "/run/lock/x", "/var/lock/x", "/app/tribunal/verifier/x.py",
+         sysconfig.get_paths()["purelib"] + "/x.py"]
 print(json.dumps({"answer": {"own": write("own.txt"), **{p: write(p) for p in paths}}}))
 """)
     assert result.pop("own") == "written"
     assert "written" not in result.values(), result
+
+
+def test_nothing_outside_the_run_area_is_writable():
+    # On a writable root (the Cloudflare shape) only the image's permissions keep this list empty.
+    assert answer("""
+import json, os
+skip = ("/proc", "/sys", "/tmp", "/dev/shm", "/dev/mqueue")
+found = []
+for top, dirs, files in os.walk("/"):
+    dirs[:] = [d for d in dirs if os.path.join(top, d) not in skip]
+    for path in [top, *(os.path.join(top, f) for f in files)]:
+        if not os.path.islink(path) and (os.path.isdir(path) or os.path.isfile(path)) and os.access(path, os.W_OK):
+            found.append(path)
+print(json.dumps({"answer": found[:50]}))
+""", EXAMPLE_LIMITS) == []
 
 
 def test_files_left_in_tmp_are_removed_after_the_run():

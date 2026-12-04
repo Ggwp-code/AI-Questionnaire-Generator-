@@ -11,12 +11,16 @@ FROM python:3.12-slim
 # The sandbox uid is fixed and unusual because RLIMIT_NPROC counts every process of a uid on the
 # kernel, the host's included. uid 10002 stays unused: it is the real uid of the service's kill
 # helper (service.py). Both are reserved: no other image may use 10001 or 10002. No setuid or setgid programs are left for a program to exec.
+# No directory but /tmp stays world-writable (the base image also ships /var/tmp and /run/lock that way): where
+# the root is writable (Cloudflare, or a run without --read-only), files left there would outlive the run.
+# service.py refuses to start if the sandbox user can still write anywhere outside /tmp, /dev/shm and /dev/mqueue.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tini \
  && rm -rf /var/lib/apt/lists/* \
  && pip install --no-cache-dir numpy==2.5.5 sympy==1.14.0 mpmath==1.3.0 \
  && useradd --uid 10001 --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin sandbox \
- && find / -xdev -perm /6000 -type f -exec chmod a-s {} +
+ && find / -xdev -perm /6000 -type f -exec chmod a-s {} + \
+ && find / -xdev -type d -perm -0002 ! -path /tmp -exec chmod o-w {} +
 
 COPY backend/src/tribunal/verifier/runner.py backend/src/tribunal/verifier/service.py /app/tribunal/verifier/
 ENV PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1
