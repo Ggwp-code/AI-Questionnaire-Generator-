@@ -11,7 +11,7 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 dc() { docker compose -f "$REPO/deploy/selfhost/compose.yaml" --env-file "$ENV_FILE" "$@"; }
 
 [ -f "$ENV_FILE" ] || { echo "env file not found: $ENV_FILE" >&2; exit 2; }
-for f in db.dump storage.tgz; do
+for f in db.dump storage.tgz manifest.txt; do
   [ -f "$BACKUP/$f" ] || { echo "missing $BACKUP/$f" >&2; exit 2; }
 done
 BACKUP=$(cd "$BACKUP" && pwd)

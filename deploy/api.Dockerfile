@@ -1,6 +1,6 @@
 # API and generation jobs. Build from the repository root:
 #   docker build --platform linux/amd64 -f deploy/api.Dockerfile -t tribunal-api .
-FROM node:22.22.0-slim AS web
+FROM node:22.22.2-slim AS web
 WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci

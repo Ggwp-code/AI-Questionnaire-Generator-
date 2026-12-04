@@ -21,5 +21,12 @@ for host, port in (("db", 5432), ("api", 8080), ("1.1.1.1", 443)):
     else:
         print("FAIL %s:%d reachable" % (host, port))
         bad = 1
+try:
+    socket.getaddrinfo("example.com", 443)
+except OSError:
+    print("PASS dns example.com:443 blocked")
+else:
+    print("FAIL dns example.com:443 resolves")
+    bad = 1
 sys.exit(bad)
 '

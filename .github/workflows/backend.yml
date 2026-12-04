@@ -128,3 +128,7 @@ jobs:
       - run: grep -qx eng langs.txt && grep -qx hin langs.txt
       - run: docker run --rm tribunal-ingest test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
       - run: docker run --rm tribunal-ingest test -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+      - run: docker run --rm --entrypoint test tribunal-api -f /app/frontend/index.html
+      - run: test "$(docker run --rm --entrypoint stat tribunal-api -c %u /data/storage)" = 10010
+      - run: test "$(docker run --rm --entrypoint stat tribunal-ingest -c %u /data/storage)" = 10010
+      - run: "! docker run --rm --entrypoint env tribunal-api | grep -q '^SERVE_FRONTEND_DIR='"

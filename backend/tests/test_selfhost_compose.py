@@ -1,5 +1,6 @@
 """Static checks that pin the self-hosted compose layout (security and startup order)."""
 
+import json
 import re
 import shutil
 import subprocess
@@ -120,8 +121,6 @@ def test_required_variables_fail_fast():
     for m in VAR.finditer(_text()):
         found.setdefault(m.group(1), set()).add(m.group(2) or "")
     for name, forms in found.items():
-        if name == "ALLOW_STUB_PROVIDER":
-            continue
         assert any(f.startswith(":?") for f in forms), name
 
 
@@ -189,3 +188,53 @@ def test_runbook_covers_the_operation():
         "chmod 600",
     ]:
         assert n in text, n
+
+
+OVERRIDE = SELFHOST / "stub.override.yaml"
+EXAMPLE_CFG = ROOT / "backend" / "config" / "runtime.example.yaml"
+STUB_CFG = SELFHOST / "runtime.stub.yaml"
+
+
+def test_stub_runtime_config_is_the_example_with_stub_provider():
+    want = EXAMPLE_CFG.read_text()
+    want = re.sub(r"^  openai: \{kind: openai.*$", "  stub: {kind: stub, max_concurrent: 4, timeout_seconds: 120}",
+                  want, flags=re.M)
+    want = want.replace("provider: openai", "provider: stub")
+    assert STUB_CFG.read_text() == want
+
+
+def test_stub_runtime_config_loads_with_every_role_on_stub(monkeypatch, tmp_path):
+    from tribunal.runtime_config import load_runtime_config
+
+    for n in ("TRIBUNAL_WRITER_MODEL", "TRIBUNAL_REVIEWER_MODEL", "TRIBUNAL_REASONER_MODEL"):
+        monkeypatch.setenv(n, "m")
+    # prompt paths resolve beside the config file, as they do in the image
+    shutil.copy(STUB_CFG, tmp_path / STUB_CFG.name)
+    (tmp_path / "prompts").symlink_to(EXAMPLE_CFG.parent / "prompts")
+    cfg = load_runtime_config(tmp_path / STUB_CFG.name).config
+    assert {r.provider for r in cfg.roles.values()} == {"stub"}
+    assert cfg.providers["stub"].kind == "stub"
+
+
+def test_stub_override_config(tmp_path):
+    if not shutil.which("docker"):
+        pytest.skip("docker not installed")
+    names = {m.group(1) for m in VAR.finditer(_text())}
+    env = tmp_path / "env"
+    env.write_text("".join(f"{n}=dummy\n" for n in sorted(names)))
+    r = subprocess.run(
+        ["docker", "compose", "-f", str(COMPOSE), "-f", str(OVERRIDE), "--env-file", str(env),
+         "config", "--format", "json"],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, r.stderr
+    s = json.loads(r.stdout)["services"]
+    for svc in ("api", "worker", "migrate"):
+        assert s[svc]["environment"]["RUNTIME_CONFIG"] == "/app/config/runtime.stub.yaml", svc
+        assert s[svc]["environment"]["ALLOW_STUB_PROVIDER"] == "true", svc
+        assert any(v["target"] == "/app/config/runtime.stub.yaml" and v.get("read_only")
+                   for v in s[svc]["volumes"]), svc
+    for svc in ("verifier", "db", "cloudflared"):
+        assert "ALLOW_STUB_PROVIDER" not in s[svc].get("environment", {}), svc
+        assert not any("runtime.stub" in str(v) for v in s[svc].get("volumes", [])), svc

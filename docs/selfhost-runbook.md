@@ -41,7 +41,8 @@ that provides Access (the sign-in gate) and Tunnels; the free plan is enough for
    Since 2026-06-18 a new Zero Trust organization starts with the Cloudflare identity provider (sign in
    with a Cloudflare account) as its default login method, not One-time PIN
    (https://developers.cloudflare.com/changelog/post/2026-06-18-cloudflare-idp-default/). One-time PIN lets a
-   person without a Google account receive a code by email.
+   person without a Google account receive a code by email. Add it at Zero Trust > Integrations > Identity
+   providers > Add new identity provider > One-time PIN.
 4. Create the tunnel (page: https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/):
    1. Zero Trust > Networking > Tunnels > create a tunnel, type cloudflared. Name it `tribunal`.
    2. Copy the token the page shows. This is `TUNNEL_TOKEN`; it is a secret. Do not run the install command
@@ -77,25 +78,38 @@ Keep the env file outside the repository, readable by you only.
 | `OPENAI_API_KEY` | the model provider's dashboard |
 | `TRIBUNAL_WRITER_MODEL`, `TRIBUNAL_REVIEWER_MODEL`, `TRIBUNAL_REASONER_MODEL` | the provider's model list, one model name per role |
 | `ADMIN_EMAILS` | comma-separated administrator addresses, a subset of the Access allow-list |
-| `ALLOW_STUB_PROVIDER` | leave empty (set `true` only for a test run without a model provider) |
 
 3. Check the mode is `-rw-------`: `ls -l ~/tribunal/selfhost.env`.
 4. Back this file up somewhere safe and separate (a password manager). Backups never contain it, and a
    restore needs it. Changing `POSTGRES_PASSWORD` after the first start does not change the database's password.
 
-The commands below use `ENV=~/tribunal/selfhost.env`. A missing or empty required variable stops the stack from starting.
+The commands below use the shell variable `SELFHOST_ENV`. In bash or zsh: `SELFHOST_ENV=~/tribunal/selfhost.env`. In fish: `set SELFHOST_ENV ~/tribunal/selfhost.env`. A missing or empty required variable stops the stack from starting.
 
 ## 4. First start
 
-1. `docker compose -f deploy/selfhost/compose.yaml --env-file "$ENV" up -d --build` (the first build takes several minutes).
-2. `docker compose -f deploy/selfhost/compose.yaml --env-file "$ENV" ps`: `db`, `api`, `worker`, `verifier` and
+1. `docker compose -f deploy/selfhost/compose.yaml --env-file "$SELFHOST_ENV" up -d --build` (the first build takes several minutes).
+2. `docker compose -f deploy/selfhost/compose.yaml --env-file "$SELFHOST_ENV" ps -a`: `db`, `api`, `worker`, `verifier` and
    `cloudflared` are running and `migrate` has exited with code 0. Migrations always finish before `api` and `worker` start.
 3. In Zero Trust the tunnel `tribunal` shows as Healthy.
 
+If something is wrong:
+
+- `migrate` exited with code 1: read `docker compose ... logs migrate`, fix the cause, then run `up -d` again.
+- Every API call returns 401: check `ACCESS_TEAM` (the bare team name, not the full `cloudflareaccess.com` domain)
+  and `ACCESS_AUD`, and read `docker compose ... logs api`.
+- `restore.sh` says the database is not empty: run `down -v` only if this machine holds nothing you need.
+
+### Test run with stub models
+
+To try the whole flow without a model provider, add the override file to every `docker compose` command:
+`-f deploy/selfhost/compose.yaml -f deploy/selfhost/stub.override.yaml`. Put a dummy value in `OPENAI_API_KEY` in the
+env file (compose requires one). The stub writes questions from the uploaded passages but declines every program, so the
+verifier is not exercised. Afterwards remove the override, put the real key back and run `up -d` again.
+
 ## 5. Checks
 
-1. `deploy/selfhost/check-isolation.sh "$ENV"` prints `PASS db:5432 blocked`, `PASS api:8080 blocked` and
-   `PASS 1.1.1.1:443 blocked`. Any `FAIL` line (and a non-zero exit) means the verifier can reach something it must not: stop and do not use the stack.
+1. `deploy/selfhost/check-isolation.sh "$SELFHOST_ENV"` prints four PASS lines (`PASS db:5432 blocked`, `PASS api:8080 blocked`,
+   `PASS 1.1.1.1:443 blocked` and `PASS dns example.com:443 blocked`). Any `FAIL` line (and a non-zero exit) means the verifier can reach something it must not: stop and do not use the stack.
 2. Open `https://app.happypaperfinds.fyi` in a private window, sign in with Google, and repeat in another
    private window with one-time PIN. An address not on the allow-list must be refused by Access.
 3. Create a subject, upload a PDF, generate a short paper, approve it and export it.
@@ -104,7 +118,7 @@ The commands below use `ENV=~/tribunal/selfhost.env`. A missing or empty require
 
 Back up (the stack must be running):
 
-`deploy/selfhost/backup.sh "$ENV" ~/tribunal/backups/$(date -u +%F)`
+`deploy/selfhost/backup.sh "$SELFHOST_ENV" ~/tribunal/backups/$(date -u +%F)`
 
 It writes `db.dump`, `storage.tgz` (the uploaded files) and `manifest.txt` (UTC date and git commit) and never
 copies the env file. It refuses to overwrite an existing backup. Copy the directory off this machine.
@@ -112,21 +126,24 @@ copies the env file. It refuses to overwrite an existing backup. Copy the direct
 Restore, also the way to move to another machine:
 
 1. On the new machine do sections 1 and 3 (Docker, and the same env file). The Cloudflare setup is unchanged; if the old machine
-   is still running `cloudflared` with the same token, stop it first so requests reach one place.
-2. Clone the repository and check out the commit named in `manifest.txt`.
-3. `deploy/selfhost/restore.sh "$ENV" <backup-dir>`. The script starts only `db`, refuses to continue if the
+   is still running `cloudflared` with the same token, stop it first so requests reach one place:
+   `docker compose -f deploy/selfhost/compose.yaml --env-file "$SELFHOST_ENV" stop cloudflared`.
+2. Clone the repository and check out the commit named in `manifest.txt`. That commit must have been pushed to the
+   remote, or a fresh clone cannot check it out.
+3. `deploy/selfhost/restore.sh "$SELFHOST_ENV" <backup-dir>`. The script starts only `db`, refuses to continue if the
    database or the storage volume is not empty, restores the dump and the uploaded files (owned by uid 10010,
    the application user), then starts the whole stack; migrations run first.
 4. Repeat the checks in section 5 (signing in and finding the earlier subject and paper).
 
 Test a restore once before you need it: `docker compose ... down -v` removes the volumes (and all data), so only
-do that after a backup you have verified exists.
+do that after a backup you have verified exists. First run `ls -l <backup-dir>`: it must show `db.dump`,
+`storage.tgz` and `manifest.txt`. `manifest.txt` is written last, so its presence marks a complete backup.
 
 ## 7. Updating
 
 1. Take a backup (section 6) and note the current commit: `git rev-parse HEAD`.
 2. `git pull`
-3. `docker compose -f deploy/selfhost/compose.yaml --env-file "$ENV" up -d --build`. Migrations run first; `api` and
+3. `docker compose -f deploy/selfhost/compose.yaml --env-file "$SELFHOST_ENV" up -d --build`. Migrations run first; `api` and
    `worker` start only after they succeed.
 4. Repeat the checks in section 5.
 
@@ -134,9 +151,11 @@ do that after a backup you have verified exists.
 
 Migrations change the database, so go back to the state from before the update:
 
-1. `docker compose -f deploy/selfhost/compose.yaml --env-file "$ENV" down -v` (removes the volumes).
+1. Run `ls -l <the backup taken before the update>`: it must show `db.dump`, `storage.tgz` and `manifest.txt`
+   (`manifest.txt` is written last, so it marks a complete backup). Then
+   `docker compose -f deploy/selfhost/compose.yaml --env-file "$SELFHOST_ENV" down -v` (removes the volumes).
 2. `git checkout <the previous commit>`
-3. `deploy/selfhost/restore.sh "$ENV" <the backup taken before the update>`
+3. `deploy/selfhost/restore.sh "$SELFHOST_ENV" <the backup taken before the update>`
 
 ## 9. Costs
 

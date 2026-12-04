@@ -1,0 +1,22 @@
+# Test run without a model provider. Use as:
+#   docker compose -f deploy/selfhost/compose.yaml -f deploy/selfhost/stub.override.yaml --env-file <path> up -d --build
+x-stub-config: &stub-config
+  RUNTIME_CONFIG: /app/config/runtime.stub.yaml
+  ALLOW_STUB_PROVIDER: "true"
+
+x-stub-mount: &stub-mount
+  type: bind
+  source: ./runtime.stub.yaml
+  target: /app/config/runtime.stub.yaml
+  read_only: true
+
+services:
+  migrate:
+    environment: *stub-config
+    volumes: [*stub-mount]
+  api:
+    environment: *stub-config
+    volumes: [*stub-mount]
+  worker:
+    environment: *stub-config
+    volumes: [*stub-mount]

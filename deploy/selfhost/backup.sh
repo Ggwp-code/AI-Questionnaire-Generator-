@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077 # the dump holds every user's email and papers
 # Back up the database and the uploaded files of a running stack. The env file is never copied.
 if [ "$#" -ne 2 ]; then
   echo "usage: $0 <env-file> <out-dir>" >&2
@@ -19,9 +20,8 @@ if [ -e "$OUT/db.dump" ] || [ -e "$OUT/storage.tgz" ]; then
 fi
 
 dc exec -T db pg_dump -U tribunal -d tribunal -Fc > "$OUT/db.dump"
-# The db image is reused as a small tar-capable container; the storage volume is mounted read-only.
-dc run --rm --no-deps -T -v tribunal_storage:/data/storage:ro -v "$OUT":/out \
-  --entrypoint tar db czf /out/storage.tgz -C /data/storage .
+dc exec -T api tar czf - -C /data/storage . > "$OUT/storage.tgz"
+# manifest.txt is written last: its presence marks a complete backup.
 {
   echo "date_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "git_commit: $(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)"
