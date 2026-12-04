@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from tribunal.api.routers import documents, internal, papers, subjects
 from tribunal.context import AppContext
@@ -35,4 +36,7 @@ def create_app(ctx: AppContext) -> FastAPI:
     token = ctx.settings.internal_dispatch_token
     if token is not None and token.get_secret_value():
         app.include_router(internal.router)
+    if ctx.settings.serve_frontend_dir is not None:
+        # Mounted last so it never shadows /api or /healthz; the frontend uses hash routes.
+        app.mount("/", StaticFiles(directory=ctx.settings.serve_frontend_dir, html=True), name="frontend")
     return app

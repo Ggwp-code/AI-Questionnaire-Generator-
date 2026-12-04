@@ -19,8 +19,8 @@ def test_runbook_names_every_hosted_setting():
     assert not missing, f"docs/staging-runbook.md does not name: {missing}"
 
 
-# Settings names a container deliberately never needs: none today.
-NOT_FOR_CONTAINERS: set[str] = set()
+# Settings names a container deliberately never needs: the Cloudflare containers never use local storage.
+NOT_FOR_CONTAINERS: set[str] = {"STORAGE_LOCAL_PERSISTENT"}
 
 
 def test_container_allow_list_covers_settings():

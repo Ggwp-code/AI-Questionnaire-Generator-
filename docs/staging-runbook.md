@@ -66,6 +66,7 @@ deployment value: because no hostname or account value is committed, set it the 
 | `AUTH_JWT_HEADER` | var | header carrying the token; default `Authorization` |
 | `ADMIN_EMAILS` | var | comma-separated administrator emails |
 | `STORAGE_LOCAL_ROOT` | var | unused with `STORAGE_BACKEND=s3`; leave unset |
+| `STORAGE_LOCAL_PERSISTENT` | var | self-hosted only (local root on a persistent disk); leave unset on Cloudflare |
 | `S3_ENDPOINT_URL` | var | R2 endpoint |
 | `S3_REGION` | var | `auto` |
 | `S3_BUCKET_UPLOADS` | var | uploads bucket name |

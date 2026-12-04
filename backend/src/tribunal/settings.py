@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     # Object storage
     storage_backend: Literal["local", "s3"]
     storage_local_root: Path | None = None
+    storage_local_persistent: bool = False  # true only where the local root is a persistent disk (self-hosted)
     s3_endpoint_url: str | None = None
     s3_region: str | None = None
     s3_bucket_uploads: str | None = None
@@ -153,7 +154,7 @@ def consistency_problems(s: Settings) -> list[str]:
             problems.append(f"ALLOWED_ORIGINS is required for the {s.app_profile} profile")
         if not s.public_base_url or not s.public_base_url.startswith("https://"):
             problems.append("PUBLIC_BASE_URL must be an https:// address on hosted profiles")
-        if s.storage_backend != "s3":
+        if s.storage_backend != "s3" and not (s.storage_backend == "local" and s.storage_local_persistent):
             problems.append("STORAGE_BACKEND must be 's3' on hosted profiles (container disk is temporary)")
         if not s.database_url.startswith(("postgresql", "postgres")):
             problems.append("DATABASE_URL must point to PostgreSQL on hosted profiles")
@@ -191,6 +192,9 @@ def consistency_problems(s: Settings) -> list[str]:
         for name in ("s3_bucket_uploads", "s3_bucket_exports", "s3_access_key_id", "s3_secret_access_key"):
             if not getattr(s, name):
                 problems.append(f"{name.upper()} is required when STORAGE_BACKEND is 's3'")
+
+    if s.serve_frontend_dir is not None and not (s.serve_frontend_dir / "index.html").is_file():
+        problems.append("SERVE_FRONTEND_DIR must contain index.html")
 
     if s.job_notify == "cloudflare_queue":
         for name in ("cf_account_id", "cf_api_token", "cf_queue_ingestion_id", "cf_queue_generation_id",

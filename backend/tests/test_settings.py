@@ -102,3 +102,22 @@ def test_short_dispatch_token(test_env, monkeypatch):
     assert "INTERNAL_DISPATCH_TOKEN must be at least 32 characters" in problems_of()
     monkeypatch.setenv("INTERNAL_DISPATCH_TOKEN", "")
     assert load_settings().internal_dispatch_token.get_secret_value() == ""
+
+
+RULE_S3 = "STORAGE_BACKEND must be 's3' on hosted profiles (container disk is temporary)"
+
+
+def test_hosted_local_storage_needs_persistent_flag(test_env, monkeypatch):
+    monkeypatch.setenv("APP_PROFILE", "staging")
+    assert RULE_S3 in problems_of()
+
+
+def test_hosted_local_storage_allowed_when_persistent(test_env, monkeypatch):
+    monkeypatch.setenv("APP_PROFILE", "staging")
+    monkeypatch.setenv("STORAGE_LOCAL_PERSISTENT", "true")
+    assert RULE_S3 not in problems_of()
+
+
+def test_serve_frontend_dir_must_hold_index(test_env, monkeypatch):
+    monkeypatch.setenv("SERVE_FRONTEND_DIR", str(test_env["tmp"]))
+    assert "SERVE_FRONTEND_DIR must contain index.html" in problems_of()
