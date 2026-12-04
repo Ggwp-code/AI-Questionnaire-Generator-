@@ -1,6 +1,11 @@
-# Build context is the repository root; only backend/ is needed, without local state.
+# Build context is the repository root; only backend/ and the frontend sources are needed, without local state.
 *
 !backend/
+!frontend/
+frontend/node_modules
+frontend/dist
+frontend/**/.env*
+frontend/**/*.env
 backend/**/__pycache__
 backend/**/*.pyc
 backend/**/.pytest_cache

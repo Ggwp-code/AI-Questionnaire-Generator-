@@ -1,5 +1,6 @@
 # Ingestion with OCR. Build from the repository root:
 #   docker build --platform linux/amd64 -f deploy/ingest.Dockerfile -t tribunal-ingest .
+#   add --build-arg PIP_EXTRAS=openai,s3,postgres to bundle the generation client
 #   add --build-arg TESSERACT_LANGS="eng hin tam" to change the OCR languages
 FROM python:3.12-slim
 
@@ -13,11 +14,14 @@ RUN apt-get update \
 COPY backend/pyproject.toml backend/README.md /src/backend/
 COPY backend/src /src/backend/src
 COPY backend/config /src/backend/config
-RUN pip install --no-cache-dir "/src/backend[s3,postgres]" \
+ARG PIP_EXTRAS="s3,postgres"
+RUN pip install --no-cache-dir "/src/backend[${PIP_EXTRAS}]" \
     && mkdir -p /app \
     && cp -r /src/backend/config /app/config \
     && rm -rf /src \
-    && useradd --system --create-home --uid 10010 tribunal
+    && useradd --system --create-home --uid 10010 tribunal \
+    && mkdir -p /data/storage \
+    && chown tribunal /data/storage
 
 WORKDIR /app
 # APP_PROFILE, DATABASE_URL, secrets and RUNTIME_CONFIG are supplied at start.
