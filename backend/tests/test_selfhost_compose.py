@@ -146,3 +146,46 @@ def test_compose_config_validates(tmp_path):
         text=True,
     )
     assert r.returncode == 0, r.stderr
+
+
+SELFHOST = ROOT / "deploy" / "selfhost"
+SCRIPTS = ["backup.sh", "restore.sh", "check-isolation.sh"]
+RUNBOOK = ROOT / "docs" / "selfhost-runbook.md"
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_scripts_parse(name):
+    path = SELFHOST / name
+    assert path.is_file(), name
+    lines = path.read_text().splitlines()
+    assert lines[0].startswith("#!") and "bash" in lines[0]
+    assert "set -euo pipefail" in lines[:6]
+    assert subprocess.run(["bash", "-n", str(path)]).returncode == 0
+    r = subprocess.run(["bash", str(path)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    assert r.returncode != 0
+    assert "usage" in r.stderr.lower()
+
+
+def test_scripts_never_copy_the_env_file():
+    for name in SCRIPTS:
+        text = (SELFHOST / name).read_text()
+        assert 'cp "$ENV_FILE"' not in text and "cat \"$ENV_FILE\"" not in text, name
+        assert "--env-file" in text, name
+
+
+def test_runbook_covers_the_operation():
+    assert RUNBOOK.is_file()
+    text = RUNBOOK.read_text()
+    names = [ln[:-1] for ln in ENV_EXAMPLE.read_text().splitlines()
+             if ln.strip() and not ln.startswith("#")]
+    for n in names + SCRIPTS + [
+        "app.happypaperfinds.fyi",
+        "Google",
+        "One-time PIN",
+        "Allow",
+        "https://<team>.cloudflareaccess.com/cdn-cgi/access/callback",
+        "http://api:8080",
+        "openssl rand -hex 32",
+        "chmod 600",
+    ]:
+        assert n in text, n
