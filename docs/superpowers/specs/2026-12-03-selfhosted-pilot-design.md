@@ -1,6 +1,6 @@
 # Self-hosted pilot: Docker Compose behind a Cloudflare Tunnel
 
-Status: design, 2026-12-03. Branch: `feat/selfhost-pilot` (from `feat/pilot-integration`, which holds the faculty frontend, the question pipeline and the staging work).
+Status: approved by the instructor on 2026-12-05 (sign-in: Google and one-time PIN through Access). Branch: `feat/selfhost-pilot` (from `feat/pilot-integration`, which holds the faculty frontend, the question pipeline and the staging work).
 
 ## Why
 
@@ -78,7 +78,7 @@ Add a setting `STORAGE_LOCAL_PERSISTENT` (boolean, default false). On hosted pro
 
 ### Cloudflare side (done by the instructor, documented step by step)
 
-Buy a domain and add it to Cloudflare; create the Zero Trust organization (free plan); create a remotely managed tunnel and copy its token into the env file; add a published application route for the hostname to `http://api:8080`; create a self-hosted Access application for the hostname with a policy naming who may sign in; copy the team domain and AUD tag into the env file.
+The domain is `happypaperfinds.fyi`, registered through Cloudflare Registrar (already a zone on the account); the application's hostname is `app.happypaperfinds.fyi` (a single-level name, covered by the free certificate). Create the Zero Trust organization (free plan); create a Google OAuth client and add Google as an Access login method, and enable one-time PIN as the second; create a remotely managed tunnel and copy its token into the env file; add a published application route for `app.happypaperfinds.fyi` to `http://api:8080`; create a self-hosted Access application for that hostname with an allow-list policy of email addresses; copy the team domain and AUD tag into the env file. If the Cloudflare connector is reconnected with Zone Read, DNS Edit, Cloudflare Tunnel Edit and Access Edit, the controller can perform the tunnel, route and Access steps through the API instead; the Google OAuth client stays a manual step.
 
 ### Operations runbook (`docs/selfhost-runbook.md`)
 
@@ -95,7 +95,7 @@ Prerequisites; the Cloudflare steps above; filling the env file; first start; ch
 
 - Environment per service (from the code): every process that builds the application context checks the model provider credentials at start (`provider_credential_problems`, called from `context.py`), so `api` and `worker` both receive the full backend environment, including `OPENAI_API_KEY` and the three `TRIBUNAL_*_MODEL` names, even though only the worker calls the provider (no API route uses retrieval or a provider; embeddings use the local `hashing` provider in the example config). `migrate` needs only what `load_settings` validates. `verifier` receives only `VERIFIER_TOKEN` and `VERIFIER_MAX_*`.
 - Runtime config (from the code): both the API and the ingest images copy `backend/config` to `/app/config`, so `RUNTIME_CONFIG=/app/config/runtime.example.yaml` exists in both; the worker image (ingest image with the openai extra) inherits it.
-- Identity (from the code): the backend reads the user from the `email` claim of the token in `AUTH_JWT_HEADER`. Controller call: the runbook configures Access with the one-time PIN login method (email codes, no external identity provider), whose tokens carry `email`; a Google login can be added later in the Access dashboard without code changes. Service tokens are not used.
+- Identity (from the code; method chosen by the instructor): the backend reads the user from the `email` claim of the token in `AUTH_JWT_HEADER`. The instructor chose two Access login methods, side by side on the Access sign-in page, with no application code change: Google (password and two-factor are Google's; the runbook has the instructor create a Google OAuth client once in Google Cloud Console) and one-time PIN (an emailed 6-digit code, for anyone without a Google account). Both issue Access tokens carrying `email`. An application-level password login was considered and not built: Access sits in front of the whole application, so it would be a second authentication system that no one can reach without passing Access first. Controller call: the Access policy is an explicit allow-list of email addresses (the instructor's, plus any reviewers), never "any Google account", because the application creates a user on first sign-in and generation spends the model provider credits. Service tokens are not used.
 - Storage ownership (controller call): the images create the storage directory owned by uid 10010 so a fresh named volume mounted there inherits that ownership; `api` and `worker` mount the same volume at the same path, and both write to it.
 - Worker egress (controller call): the worker may reach the Internet and the LAN (it needs the model provider); the anti-goals bind the verifier, which has no route out.
 - Verifier limits (controller call): the container memory cap 2 GiB, tmpfs `/tmp` 64 MiB, restart on failure, `VERIFIER_MAX_*` equal to the example config's verifier section, as `deploy/verifier.Dockerfile` documents.
