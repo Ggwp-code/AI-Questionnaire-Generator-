@@ -1,4 +1,4 @@
-import { ApiContainer, IngestContainer, VerifierContainer, type Env } from "./containers";
+import { ApiContainer, IngestContainer, SERVICE_TOKEN_PROBLEM, serviceToken, VerifierContainer, type Env } from "./containers";
 import { authorized, drainRequest, kindsForQueue, route, verifyRequest } from "./dispatch";
 
 export { ApiContainer, IngestContainer, VerifierContainer };
@@ -43,7 +43,13 @@ export default {
     // The backend's verifier calls; like the rest of /internal/*, a 404 to anyone without the dispatch token.
     const caller = request.headers.get("authorization");
     if (where === "verify" && request.method === "POST" && authorized(caller, env.INTERNAL_DISPATCH_TOKEN)) {
-      return verifierContainer(env).fetch(verifyRequest(await request.arrayBuffer(), env.VERIFIER_SERVICE_TOKEN ?? ""));
+      const token = serviceToken(env);
+      if (!token) {
+        // The backend treats this like a verifier that is down: the slot ends needs_review.
+        console.error(`not forwarding to the verifier: ${SERVICE_TOKEN_PROBLEM}`);
+        return new Response("Verifier unavailable", { status: 503 });
+      }
+      return verifierContainer(env).fetch(verifyRequest(await request.arrayBuffer(), token));
     }
     // Every other /internal/* path is never public; every other path was already left to Static Assets.
     return new Response("Not found", { status: 404 });

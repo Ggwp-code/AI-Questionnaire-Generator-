@@ -160,6 +160,22 @@ describe("verify route", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it.each([
+    ["is not set", undefined],
+    ["equals the dispatch token", "test-token"],
+  ])("answers 503 and forwards nothing when VERIFIER_SERVICE_TOKEN %s", async (_label, serviceToken) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { env, calls } = fakeEnv();
+    (env as { VERIFIER_SERVICE_TOKEN?: string }).VERIFIER_SERVICE_TOKEN = serviceToken;
+    const response = await worker.fetch(verifyCall({ authorization: "Bearer test-token" }), env);
+    expect(response.status).toBe(503);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("VERIFIER_SERVICE_TOKEN"));
+    // A caller without the dispatch token still learns nothing about the configuration.
+    expect((await worker.fetch(verifyCall({}), env)).status).toBe(404);
+    expect(calls).toHaveLength(0);
+    error.mockRestore();
+  });
+
   it("answers 404 when the Worker has no dispatch token set", async () => {
     const { env, calls } = fakeEnv();
     delete (env as { INTERNAL_DISPATCH_TOKEN?: string }).INTERNAL_DISPATCH_TOKEN;

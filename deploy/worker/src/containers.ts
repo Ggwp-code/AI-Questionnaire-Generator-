@@ -50,12 +50,18 @@ const VERIFIER_LIMIT_NAMES = [
 ] as const;
 export const VERIFIER_ENV_NAMES = ["VERIFIER_TOKEN", ...VERIFIER_LIMIT_NAMES] as const;
 
-export function verifierEnv(env: Env): Record<string, string> {
+export const SERVICE_TOKEN_PROBLEM = "VERIFIER_SERVICE_TOKEN must be set and differ from INTERNAL_DISPATCH_TOKEN";
+
+// The verifier's own token, or undefined when it is unset or is the dispatch token: a program that took over
+// the verifier must not learn the token that drives job drains. Checked at start and before every forward.
+export function serviceToken(env: Env): string | undefined {
   const token = env.VERIFIER_SERVICE_TOKEN;
-  // A program that took over the verifier must not learn the token that drives job drains.
-  if (!token || token === env.INTERNAL_DISPATCH_TOKEN) {
-    throw new Error("VERIFIER_SERVICE_TOKEN must be set and differ from INTERNAL_DISPATCH_TOKEN");
-  }
+  return token && token !== env.INTERNAL_DISPATCH_TOKEN ? token : undefined;
+}
+
+export function verifierEnv(env: Env): Record<string, string> {
+  const token = serviceToken(env);
+  if (!token) throw new Error(SERVICE_TOKEN_PROBLEM);
   // The Worker's own VERIFIER_TOKEN is the backend's copy of the dispatch token; it is never copied here.
   return { ...containerEnv(env, VERIFIER_LIMIT_NAMES), VERIFIER_TOKEN: token };
 }

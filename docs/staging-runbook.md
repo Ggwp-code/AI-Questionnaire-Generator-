@@ -196,9 +196,10 @@ The verifier runs model-written programs, so it is kept away from everything els
   explicitly rather than relying on the default; the Containers migration guide notes that the older `Container`
   class allowed Internet access by default
   (https://developers.cloudflare.com/containers/guides/migrate-to-durable-object-container-api/).
-- Its environment is only `VERIFIER_TOKEN` and `VERIFIER_MAX_*` (no database URL, keys or other tokens). The
-  Worker refuses to start it when `VERIFIER_SERVICE_TOKEN` is unset or equal to `INTERNAL_DISPATCH_TOKEN`, so a
-  program that took over the container cannot learn the token that drives job drains.
+- Its environment is only `VERIFIER_TOKEN` and `VERIFIER_MAX_*` (no database URL, keys or other tokens). When
+  `VERIFIER_SERVICE_TOKEN` is unset or equal to `INTERNAL_DISPATCH_TOKEN`, the Worker neither starts the container
+  nor forwards a request to it: the gateway answers 503 (the slot ends `needs_review`) and logs why. A program that
+  took over the container therefore cannot learn the token that drives job drains.
 - It is reachable only through the gateway: `POST /internal/verify/run` with `Authorization: Bearer
   <INTERNAL_DISPATCH_TOKEN>`. The gateway forwards only the body to the container's `/run`, with
   `VERIFIER_SERVICE_TOKEN` in place of the caller's header. Any other method, path under `/internal/`, or missing
@@ -206,6 +207,19 @@ The verifier runs model-written programs, so it is kept away from everything els
 - The local `docker run` flags in the header of `deploy/verifier.Dockerfile` (`--read-only`, the size-capped `/tmp`
   tmpfs, `--memory`, `--restart`) do not apply on Cloudflare. The instance type sets the memory and disk bounds,
   and the Worker starts a stopped container again on the next request.
+- The hosted root filesystem is therefore writable, and `/tmp` is on the instance disk rather than a 64 MB tmpfs.
+  Two things keep a program from leaving files for later programs:
+  - The image removes write permission for everyone from every directory except `/tmp`. The base image ships
+    `/var/tmp` and `/run/lock` world-writable.
+  - At start, the service walks the filesystem (except `/proc` and `/sys`). It refuses to serve if the sandbox
+    user could write any directory or file outside `/tmp`, `/dev/shm` and `/dev/mqueue`. After every run the
+    service removes the sandbox user's files from `/tmp` and `/dev/shm`, and no program can create a queue in
+    `/dev/mqueue`.
+
+  When the check fails, the service writes one line to the container log, starting `verifier: the sandbox user
+  can write outside` or `verifier: could not check`, and exits. The container stops and every verify request
+  fails: the slots end `needs_review`. The next request starts the container again, and it exits the same way.
+  Read the container log and fix the image; there is no setting that skips the check.
 
 Sizing. The verifier runs as `standard-1`: 1/2 vCPU, 4 GiB memory, 8 GB disk
 (https://developers.cloudflare.com/containers/platform/limits/). `VERIFIER_MAX_MEMORY_MB` and the example

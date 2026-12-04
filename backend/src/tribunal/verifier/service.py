@@ -17,6 +17,7 @@ import os
 import pwd
 import shutil
 import signal
+import stat
 import sys
 import tempfile
 import time
@@ -30,6 +31,10 @@ KILL_DEADLINE_SECONDS = 5
 KILL_HELPER_UID = 10002  # unused in the image: real and saved uid of the cleanup's kill helper
 MAX_PROGRAM_BYTES = 64 * 1024
 MAX_BODY_BYTES = 8 * MAX_PROGRAM_BYTES  # JSON escapes can make program text up to six times longer
+# The only places a program may write: the cleanup empties /tmp and /dev/shm of its files after every run, and
+# no program can create a POSIX message queue in /dev/mqueue (every run has RLIMIT_MSGQUEUE 0).
+RUN_AREA = ("tmp", "dev/shm", "dev/mqueue")
+NOT_STORAGE = ("proc", "sys")
 # Equal to the verifier section of config/runtime.example.yaml.
 DEFAULT_MAXIMA = {
     "cpu_seconds": 10,
@@ -90,6 +95,39 @@ def _sandbox_pids(uid: int) -> list[int]:
         if any(_live(f"/proc/{name}/task/{tid}/status") for tid in tids):
             pids.append(int(name))
     return pids
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def writable_outside_run_area(root: str, uid: int, gid: int) -> list[str]:
+    """Directories and regular files under `root`, outside the run area, that a process with this uid and gid
+    (and no other groups) could write or chmod. Judged by owner and mode bits: to the service, which runs as
+    root, os.access allows everything."""
+    skip = {os.path.join(root, rel) for rel in RUN_AREA + NOT_STORAGE}
+    found = []
+    for top, dirs, files in os.walk(root, onerror=_raise):
+        dirs[:] = [name for name in dirs if os.path.join(top, name) not in skip]
+        for path in [top, *(os.path.join(top, name) for name in files)]:
+            st = os.lstat(path)  # links are not followed: their own mode bits grant nothing
+            if (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)) and (
+                st.st_uid == uid or st.st_mode & stat.S_IWOTH or (st.st_gid == gid and st.st_mode & stat.S_IWGRP)
+            ):
+                found.append(path)
+    return sorted(found)
+
+
+def refuse_writable_outside_run_area(root: str, uid: int, gid: int) -> None:
+    """Exit before serving if a program could leave files where the cleanup does not look: on a writable root
+    (Cloudflare, or a run without --read-only) they would outlive the run and reach later programs."""
+    try:
+        found = writable_outside_run_area(root, uid, gid)
+    except OSError as exc:
+        raise SystemExit(f"verifier: could not check what the sandbox user can write: {exc}") from None
+    if found:
+        listed = ", ".join(repr(path) for path in found[:20])
+        raise SystemExit(f"verifier: the sandbox user can write outside /tmp, /dev/shm and /dev/mqueue: {listed}")
 
 
 def _fail_closed(why: str) -> None:
@@ -253,6 +291,7 @@ def main() -> None:
     if os.geteuid() != 0:
         raise SystemExit("the verifier service starts as root to run each program as the sandbox user")
     user = pwd.getpwnam(SANDBOX_USER)
+    refuse_writable_outside_run_area("/", user.pw_uid, user.pw_gid)
     VerifierServer(("0.0.0.0", 8080), sandbox=(user.pw_uid, user.pw_gid)).serve_forever()
 
 
