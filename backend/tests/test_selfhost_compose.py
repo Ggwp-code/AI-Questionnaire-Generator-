@@ -1,0 +1,125 @@
+"""Static checks that pin the self-hosted compose layout (security and startup order)."""
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+COMPOSE = ROOT / "deploy" / "selfhost" / "compose.yaml"
+ENV_EXAMPLE = ROOT / "deploy" / "selfhost" / "env.example"
+
+FIXED = {
+    "APP_PROFILE": "production",
+    "AUTH_MODE": "oidc",
+    "AUTH_JWT_HEADER": "Cf-Access-Jwt-Assertion",
+    "OIDC_REQUIRE_EMAIL_VERIFIED": "false",
+    "STORAGE_BACKEND": "local",
+    "STORAGE_LOCAL_PERSISTENT": "true",
+    "STORAGE_LOCAL_ROOT": "/data/storage",
+    "JOB_NOTIFY": "none",
+    "VERIFIER_MODE": "service",
+    "VERIFIER_URL": "http://verifier:8080",
+    "RUNTIME_CONFIG": "/app/config/runtime.example.yaml",
+    "PUBLIC_BASE_URL": "https://${PUBLIC_HOSTNAME:?PUBLIC_HOSTNAME is required}",
+    "ALLOWED_ORIGINS": "https://${PUBLIC_HOSTNAME:?PUBLIC_HOSTNAME is required}",
+}
+VAR = re.compile(r"\$\{([A-Z_]+)(:\?[^}]*|:-[^}]*)?\}")
+
+
+def _text():
+    return COMPOSE.read_text()
+
+
+def _compose():
+    return yaml.safe_load(_text())
+
+
+def _env(svc):
+    return _compose()["services"][svc]["environment"]
+
+
+def test_no_service_publishes_ports():
+    for name, svc in _compose()["services"].items():
+        assert "ports" not in svc, name
+
+
+def test_network_layout():
+    c = _compose()
+    assert c["networks"]["data"]["internal"] is True
+    assert c["networks"]["sandbox"]["internal"] is True
+    assert not c["networks"]["egress"].get("internal")
+    got = {n: sorted(s["networks"]) for n, s in c["services"].items()}
+    assert got == {
+        "db": ["data"],
+        "migrate": ["data"],
+        "api": ["data", "egress"],
+        "worker": ["data", "egress", "sandbox"],
+        "verifier": ["sandbox"],
+        "cloudflared": ["egress"],
+    }
+
+
+def test_verifier_hardening():
+    v = _compose()["services"]["verifier"]
+    assert v["read_only"] is True
+    assert "/tmp:rw,size=64m,mode=1777" in v["tmpfs"]
+    assert v["mem_limit"] == "2g"
+    assert v["restart"] == "on-failure"
+    assert set(v["environment"]) == {"VERIFIER_TOKEN"}
+
+
+def test_api_and_worker_share_settings():
+    api, worker = _env("api"), _env("worker")
+    assert api == worker
+    for k, v in FIXED.items():
+        assert api[k] == v, k
+    assert api["SERVE_FRONTEND_DIR"] == "/app/frontend"
+    assert api["DATABASE_URL"].startswith("postgresql+psycopg://tribunal:${POSTGRES_PASSWORD")
+    assert api["DATABASE_URL"].endswith("@db:5432/tribunal")
+    for svc in ("api", "worker"):
+        assert "storage:/data/storage" in _compose()["services"][svc]["volumes"]
+
+
+def test_startup_order():
+    s = _compose()["services"]
+    for svc in ("api", "worker"):
+        assert s[svc]["depends_on"]["migrate"]["condition"] == "service_completed_successfully"
+    assert s["migrate"]["depends_on"]["db"]["condition"] == "service_healthy"
+    assert s["migrate"]["restart"] == "no"
+
+
+def test_required_variables_fail_fast():
+    found = {}
+    for m in VAR.finditer(_text()):
+        found.setdefault(m.group(1), set()).add(m.group(2) or "")
+    for name, forms in found.items():
+        if name == "ALLOW_STUB_PROVIDER":
+            continue
+        assert any(f.startswith(":?") for f in forms), name
+
+
+def test_env_example_matches_compose():
+    names = {m.group(1) for m in VAR.finditer(_text())}
+    lines = [
+        ln for ln in ENV_EXAMPLE.read_text().splitlines() if ln.strip() and not ln.startswith("#")
+    ]
+    assert all(ln.endswith("=") and ln.count("=") == 1 for ln in lines), lines
+    assert {ln[:-1] for ln in lines} == names
+
+
+def test_compose_config_validates(tmp_path):
+    if not shutil.which("docker"):
+        pytest.skip("docker not installed")
+    names = {m.group(1) for m in VAR.finditer(_text())}
+    env = tmp_path / "env"
+    env.write_text("".join(f"{n}=dummy\n" for n in sorted(names)))
+    r = subprocess.run(
+        ["docker", "compose", "-f", str(COMPOSE), "--env-file", str(env), "config", "-q"],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, r.stderr

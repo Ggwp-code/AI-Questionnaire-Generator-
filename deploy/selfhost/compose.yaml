@@ -1,0 +1,122 @@
+# Self-hosted pilot. Start from the repository root with the env file kept outside the repository:
+#   docker compose -f deploy/selfhost/compose.yaml --env-file <path> up -d --build
+name: tribunal
+
+x-app-env: &app-env
+  APP_PROFILE: production
+  AUTH_MODE: oidc
+  AUTH_JWT_HEADER: Cf-Access-Jwt-Assertion
+  OIDC_REQUIRE_EMAIL_VERIFIED: "false"
+  OIDC_ISSUER: https://${ACCESS_TEAM:?ACCESS_TEAM is required}.cloudflareaccess.com
+  OIDC_JWKS_URL: https://${ACCESS_TEAM}.cloudflareaccess.com/cdn-cgi/access/certs
+  OIDC_AUDIENCE: ${ACCESS_AUD:?ACCESS_AUD is required}
+  PUBLIC_BASE_URL: https://${PUBLIC_HOSTNAME:?PUBLIC_HOSTNAME is required}
+  ALLOWED_ORIGINS: https://${PUBLIC_HOSTNAME:?PUBLIC_HOSTNAME is required}
+  DATABASE_URL: postgresql+psycopg://tribunal:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/tribunal
+  STORAGE_BACKEND: local
+  STORAGE_LOCAL_PERSISTENT: "true"
+  STORAGE_LOCAL_ROOT: /data/storage
+  JOB_NOTIFY: none
+  VERIFIER_MODE: service
+  VERIFIER_URL: http://verifier:8080
+  VERIFIER_TOKEN: ${VERIFIER_TOKEN:?VERIFIER_TOKEN is required}
+  RUNTIME_CONFIG: /app/config/runtime.example.yaml
+  SIGNING_SECRET: ${SIGNING_SECRET:?SIGNING_SECRET is required}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:?OPENAI_API_KEY is required}
+  TRIBUNAL_WRITER_MODEL: ${TRIBUNAL_WRITER_MODEL:?TRIBUNAL_WRITER_MODEL is required}
+  TRIBUNAL_REVIEWER_MODEL: ${TRIBUNAL_REVIEWER_MODEL:?TRIBUNAL_REVIEWER_MODEL is required}
+  TRIBUNAL_REASONER_MODEL: ${TRIBUNAL_REASONER_MODEL:?TRIBUNAL_REASONER_MODEL is required}
+  ADMIN_EMAILS: ${ADMIN_EMAILS:?ADMIN_EMAILS is required}
+  ALLOW_STUB_PROVIDER: ${ALLOW_STUB_PROVIDER:-false}
+  SERVE_FRONTEND_DIR: /app/frontend
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.0-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tribunal
+      POSTGRES_DB: tribunal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tribunal -d tribunal"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [data]
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/api.Dockerfile
+    command: ["tribunal", "db-upgrade"]
+    restart: "no"
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [data]
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/api.Dockerfile
+    command: ["tribunal", "serve"]
+    restart: unless-stopped
+    environment: *app-env
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [data, egress]
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: deploy/ingest.Dockerfile
+      args:
+        PIP_EXTRAS: "openai,s3,postgres"
+    command: ["tribunal", "worker"]
+    restart: unless-stopped
+    environment: *app-env
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [data, egress, sandbox]
+
+  verifier:
+    build:
+      context: ../..
+      dockerfile: deploy/verifier.Dockerfile
+    read_only: true
+    tmpfs: ["/tmp:rw,size=64m,mode=1777"]
+    mem_limit: 2g
+    restart: on-failure
+    environment:
+      VERIFIER_TOKEN: ${VERIFIER_TOKEN:?VERIFIER_TOKEN is required}
+    networks: [sandbox]
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.1
+    command: ["tunnel", "--no-autoupdate", "run"]
+    restart: unless-stopped
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?TUNNEL_TOKEN is required}
+    networks: [egress]
+
+volumes:
+  db-data:
+  storage:
+
+networks:
+  data:
+    internal: true
+  sandbox:
+    internal: true
+  egress:
+    driver: bridge
