@@ -268,6 +268,28 @@ def test_admin_revoked_when_removed_from_admin_emails(client, ctx, monkeypatch):
     assert plain.get(f"/api/subjects/{sid}/documents", headers=h(B)).status_code == 404
 
 
+def test_first_sign_in_survives_a_concurrent_first_request(ctx):
+    # A first page load sends several requests at once; another one may insert the user between
+    # this request's lookup and its insert.
+    from tribunal.api.auth import get_or_create_user
+    from tribunal.db.models import User
+
+    with ctx.session_factory.begin() as other:
+        other.add(User(email="race@example.com"))
+    with ctx.session_factory() as session:
+        real, calls = session.scalar, []
+
+        def scalar(stmt, *args, **kwargs):
+            calls.append(stmt)
+            return None if len(calls) == 1 else real(stmt, *args, **kwargs)
+
+        session.scalar = scalar  # the first lookup misses, as it did before the other request committed
+        user = get_or_create_user(session, ctx, "Race@example.com")
+        session.commit()
+        assert user.email == "race@example.com"
+        assert session.query(User).filter_by(email="race@example.com").count() == 1
+
+
 def test_retired_outline_topic_hidden_and_refused(client, ctx):
     from tribunal.ingestion.pipeline import ingest_document
     from tribunal.runtime_config import ConfigSnapshot

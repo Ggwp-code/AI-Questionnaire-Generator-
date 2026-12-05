@@ -5,6 +5,7 @@ from __future__ import annotations
 import jwt
 from fastapi import Request
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tribunal.context import AppContext
@@ -45,9 +46,12 @@ def get_or_create_user(session: Session, ctx: AppContext, email: str) -> User:
     email = email.strip().lower()
     user = session.scalar(select(User).where(User.email == email))
     if user is None:
-        user = User(email=email, is_admin=email in ctx.settings.admin_emails)
-        session.add(user)
-        session.flush()
+        try:
+            with session.begin_nested():  # a first page load sends concurrent requests that may insert first
+                user = User(email=email, is_admin=email in ctx.settings.admin_emails)
+                session.add(user)
+        except IntegrityError:
+            user = session.scalar(select(User).where(User.email == email))
     return user
 
 
