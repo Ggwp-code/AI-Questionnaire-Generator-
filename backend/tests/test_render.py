@@ -5,8 +5,8 @@ import threading
 
 import pypdfium2 as pdfium
 import pytest
-from PIL import Image
 from pdf_fixtures import digital_pdf
+from PIL import Image
 
 from tribunal.errors import ValidationFailed
 from tribunal.ingestion.render import PageNotFound, PageRenderer
