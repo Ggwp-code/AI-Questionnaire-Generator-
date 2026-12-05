@@ -4,7 +4,7 @@ import type { User } from './services/tribunalTypes';
 import { useRoute } from './components/faculty/route';
 import DevSignIn from './components/faculty/DevSignIn';
 import ErrorNotice from './components/faculty/ErrorNotice';
-import SubjectsPage from './components/faculty/SubjectsPage';
+import DashboardPage from './components/faculty/DashboardPage';
 import SubjectPage from './components/faculty/SubjectPage';
 import PaperPage from './components/faculty/PaperPage';
 
@@ -24,15 +24,25 @@ const App: React.FC = () => {
   if (!signedIn) content = <DevSignIn onDone={() => setSignedIn(true)} />;
   else if (route.view === 'subject') content = <SubjectPage sid={route.sid} tab={route.tab} />;
   else if (route.view === 'paper') content = <PaperPage pid={route.pid} />;
-  else content = <SubjectsPage />;
+  else content = <DashboardPage />;
 
   return (
     <div className="min-h-screen bg-paper font-sans text-ink">
-      <header className="flex items-center justify-between border-b border-warm px-6 py-4">
-        <a href="#/subjects" className="font-display text-lg font-bold text-accent">Tribunal</a>
-        <span className="text-sm">{user?.email}</span>
+      <header className="border-b border-warm bg-surface/70">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+          <nav className="flex items-center gap-6" aria-label="Main">
+            <a href="#/" className="font-display text-lg font-bold text-accent">Tribunal</a>
+            <a href="#/" className="text-sm hover:text-accent">Dashboard</a>
+          </nav>
+          <div className="flex items-center gap-3 text-sm">
+            <span>{user?.email}</span>
+            {user?.is_admin && (
+              <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-medium text-accent">Admin</span>
+            )}
+          </div>
+        </div>
       </header>
-      <main className="mx-auto max-w-5xl space-y-4 px-6 py-8">
+      <main className="mx-auto max-w-6xl space-y-4 px-6 py-8">
         <ErrorNotice error={error} />
         {content}
       </main>

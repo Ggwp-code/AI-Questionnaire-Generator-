@@ -5,27 +5,40 @@ vi.mock('./services/tribunalApi', async (orig) => ({
   ...(await orig<typeof import('./services/tribunalApi')>()),
   me: vi.fn(),
   listSubjects: vi.fn(),
+  getDashboard: vi.fn(),
   getDevUser: vi.fn(),
   setDevUser: vi.fn(),
 }));
-import { getDevUser, listSubjects, me } from './services/tribunalApi';
+import { getDashboard, getDevUser, listSubjects, me } from './services/tribunalApi';
 import App from './App';
+
+const EMPTY = { user: { email: 'me@x.y', is_admin: false },
+  counts: { subjects: 0, documents: 0, papers: 0, awaiting_approval: 0 }, recent_papers: [], subjects: [] };
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(me).mockResolvedValue({ id: 'u1', email: 'me@x.y', is_admin: false });
   vi.mocked(listSubjects).mockResolvedValue([]);
+  vi.mocked(getDashboard).mockResolvedValue(EMPTY);
   window.location.hash = '';
 });
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
 describe('App', () => {
-  it('shows the signed-in email and subjects', async () => {
+  it('shows the top bar and opens the dashboard by default', async () => {
     vi.stubEnv('VITE_AUTH_MODE', 'prod');
     render(<App />);
     expect(screen.getByText('Tribunal')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Dashboard' }).getAttribute('href')).toBe('#/');
     expect(await screen.findByText('me@x.y')).toBeTruthy();
-    expect(screen.getByLabelText('Subject name')).toBeTruthy();
+    expect(await screen.findByText('Welcome back')).toBeTruthy();
+    expect(screen.queryByText('Admin')).toBeNull();
+  });
+  it('labels an administrator', async () => {
+    vi.stubEnv('VITE_AUTH_MODE', 'prod');
+    vi.mocked(me).mockResolvedValue({ id: 'u1', email: 'me@x.y', is_admin: true });
+    render(<App />);
+    expect(await screen.findByText('Admin')).toBeTruthy();
   });
   it('never renders DevSignIn in a non-dev build', async () => {
     vi.stubEnv('VITE_AUTH_MODE', 'prod');
@@ -47,9 +60,11 @@ describe('App', () => {
     vi.mocked(getDevUser).mockImplementation(actual.getDevUser);
     vi.mocked(me).mockImplementation(actual.me);
     vi.mocked(listSubjects).mockImplementation(actual.listSubjects);
+    vi.mocked(getDashboard).mockImplementation(actual.getDashboard);
     localStorage.setItem('tribunal.devUser', 'stored@x.y');
     const fetchMock = vi.fn(async (url: string) =>
-      new Response(JSON.stringify(url.endsWith('/me') ? { id: 'u1', email: 'me@x.y', is_admin: false } : []), { status: 200 }));
+      new Response(JSON.stringify(url.endsWith('/me') ? { id: 'u1', email: 'me@x.y', is_admin: false }
+        : url.endsWith('/dashboard') ? EMPTY : []), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
     await screen.findByText('me@x.y');
