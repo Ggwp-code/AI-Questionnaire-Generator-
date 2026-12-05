@@ -6,14 +6,14 @@ import hashlib
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tribunal.api.deps import DB, current_user, get_ctx, require_member
 from tribunal.context import AppContext
 from tribunal.db.models import Document, Page, Passage, Topic, User
-from tribunal.db.types import new_id
+from tribunal.db.types import new_id, utcnow
 from tribunal.errors import Conflict, NotFound, TribunalError, ValidationFailed
 from tribunal.jobs.queue import enqueue
 
@@ -29,6 +29,17 @@ class TitleIn(BaseModel, extra="forbid"):
     title: str = Field(min_length=1, max_length=500)
 
 
+class TopicPatch(BaseModel, extra="forbid"):
+    title: str | None = Field(None, min_length=1, max_length=500)
+    hidden: bool | None = None
+
+    @model_validator(mode="after")
+    def _one_field(self) -> TopicPatch:
+        if self.title is None and self.hidden is None:
+            raise ValueError("give a title, hidden, or both")
+        return self
+
+
 def _doc_json(d: Document, excluded: list[int] = ()) -> dict:
     # Upload to searchable: from the accepted upload to the index becoming ready.
     searchable = (d.ready_at - d.created_at).total_seconds() if d.ready_at else None
@@ -39,7 +50,7 @@ def _doc_json(d: Document, excluded: list[int] = ()) -> dict:
 
 def _topic_json(t: Topic) -> dict:
     return {"id": t.id, "title": t.title, "document_id": t.document_id, "page_start": t.page_start,
-            "page_end": t.page_end, "source": t.source}
+            "page_end": t.page_end, "source": t.source, "hidden": t.hidden_at is not None}
 
 
 def page_url(document_id: str, page: int) -> str:
@@ -111,10 +122,13 @@ def download(did: str, user: User = Depends(current_user), session: Session = DB
 
 
 @router.get("/subjects/{sid}/topics")
-def list_topics(sid: str, user: User = Depends(current_user), session: Session = DB) -> list[dict]:
+def list_topics(sid: str, include_hidden: bool = False, user: User = Depends(current_user),
+                session: Session = DB) -> list[dict]:
     require_member(session, sid, user)
-    return [_topic_json(t) for t in session.scalars(
-        select(Topic).where(Topic.subject_id == sid, Topic.retired_at.is_(None)).order_by(Topic.created_at, Topic.page_start, Topic.id))]
+    q = select(Topic).where(Topic.subject_id == sid, Topic.retired_at.is_(None))
+    if not include_hidden:
+        q = q.where(Topic.hidden_at.is_(None))
+    return [_topic_json(t) for t in session.scalars(q.order_by(Topic.created_at, Topic.page_start, Topic.id))]
 
 
 @router.post("/subjects/{sid}/topics", status_code=201)
@@ -128,14 +142,17 @@ def create_topic(sid: str, body: TitleIn, user: User = Depends(current_user),
 
 
 @router.patch("/topics/{tid}")
-def rename_topic(tid: str, body: TitleIn, user: User = Depends(current_user),
+def update_topic(tid: str, body: TopicPatch, user: User = Depends(current_user),
                  session: Session = DB) -> dict:
     topic = session.get(Topic, tid)
     if topic is None:
         raise NotFound("topic not found")
     require_member(session, topic.subject_id, user)
-    # A renamed topic is faculty-owned from now on, so an outline rebuild never retires it.
-    topic.title, topic.source = body.title.strip(), "faculty"
+    if body.title is not None:
+        # A renamed topic is faculty-owned from now on, so an outline rebuild never retires it.
+        topic.title, topic.source = body.title.strip(), "faculty"
+    if body.hidden is not None:
+        topic.hidden_at = (topic.hidden_at or utcnow()) if body.hidden else None
     return _topic_json(topic)
 
 

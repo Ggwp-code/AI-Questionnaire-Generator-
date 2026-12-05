@@ -90,7 +90,7 @@ def create_paper(body: PaperIn, user: User = Depends(current_user), session: Ses
     topic_ids = list(dict.fromkeys(body.topic_ids))
     topics = {t.id: t for t in session.scalars(
         select(Topic).where(Topic.id.in_(topic_ids), Topic.subject_id == body.subject_id,
-                            Topic.retired_at.is_(None)))}
+                            Topic.retired_at.is_(None), Topic.hidden_at.is_(None)))}
     if len(topics) != len(topic_ids):
         raise ValidationFailed("unknown topic", details=["every topic must be a current topic of the subject"])
     ready = {d.id: d for d in session.scalars(select(Document).where(

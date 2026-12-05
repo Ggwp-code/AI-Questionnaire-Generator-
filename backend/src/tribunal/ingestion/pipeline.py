@@ -139,19 +139,25 @@ def _ingest(ctx, snapshot, document_id, storage_key, languages, subject_id, xv, 
                 session.add(Passage(document_id=document_id, subject_id=subject_id, page_number=c.page_number,
                                     char_start=c.char_start, char_end=c.char_end, text=c.text,
                                     embedding=v, extraction_version=xv))
-        existing: dict[str, list[Topic]] = {}
-        for t in session.scalars(select(Topic).where(Topic.document_id == document_id, Topic.source != "faculty")
-                                 .order_by(Topic.page_start, Topic.created_at)):
-            existing.setdefault(t.title.lower(), []).append(t)
+        # Model titles vary between runs, so a topic is matched by title, then by page range; a match keeps
+        # its id and its hidden_at. A faculty rename of the same title or range stands in for the entry.
+        mine = session.scalars(select(Topic).where(Topic.document_id == document_id)
+                               .order_by(Topic.page_start, Topic.created_at)).all()
+        faculty = [t for t in mine if t.source == "faculty"]
+        existing = [t for t in mine if t.source != "faculty"]
         for e in outline:
-            same = existing.get(e.title.lower())
-            if same:
-                topic = same.pop(0)
-                topic.page_start, topic.page_end, topic.retired_at = e.page_start, e.page_end, None
+            span = (e.page_start, e.page_end)
+            if any(f.title.lower() == e.title.lower() or (f.page_start, f.page_end) == span for f in faculty):
+                continue
+            topic = (next((t for t in existing if t.title.lower() == e.title.lower()), None)
+                     or next((t for t in existing if (t.page_start, t.page_end) == span), None))
+            if topic:
+                existing.remove(topic)
+                topic.title, topic.page_start, topic.page_end, topic.retired_at = e.title, *span, None
             else:
                 session.add(Topic(subject_id=subject_id, document_id=document_id, title=e.title,
                                   page_start=e.page_start, page_end=e.page_end, source=e.source))
-        for topic in (t for left in existing.values() for t in left):  # no longer in this outline
+        for topic in existing:  # no longer in this outline
             topic.retired_at = topic.retired_at or utcnow()
         doc = session.get(Document, document_id)
         doc.page_count, doc.extraction_version = len(infos), xv

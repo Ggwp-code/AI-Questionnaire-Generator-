@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import json
+
 import pytest
+from conftest import DECK_PAGES, with_outliner
 from fastapi.testclient import TestClient
 from pdf_fixtures import digital_pdf
 from sqlalchemy import select
@@ -552,3 +555,93 @@ def test_edit_keeps_a_part_citation_of_a_superseded_extraction(client, ctx, part
     ingest_document(ctx, ConfigSnapshot(config=cfg.model_copy(update={"ingestion": ing}), content_hash="nh"), did)
     edited = dict(_parts([passage]), question="Answer both parts, briefly.")
     assert client.put(url, headers=h(A), json={"content": edited}).status_code == 200
+
+
+def _rebuild(ctx, did, fake, model, *sections):
+    fake.reply = json.dumps({"sections": [{"title": t, "first_page": a, "last_page": b} for t, a, b in sections]})
+    ingest_document(ctx, with_outliner(ctx.snapshot, model=model, content_hash=model), did)
+
+
+@pytest.fixture
+def deck(model_ctx):
+    ctx, _, fake = model_ctx
+    c = TestClient(create_app(ctx))
+    sid = mk_subject(c)
+    did = upload(c, sid, digital_pdf([DECK_PAGES[n] for n in sorted(DECK_PAGES)])).json()["document"]["id"]
+    jobs(ctx)
+    _rebuild(ctx, did, fake, "m1", ("Alpha", 1, 2), ("Beta", 3, 4), ("Gamma", 5, 8))
+    topics = {t["title"]: t["id"] for t in c.get(f"/api/subjects/{sid}/topics", headers=h(A)).json()}
+    return c, ctx, fake, sid, did, topics
+
+
+def _visible(c, sid):
+    return [t["title"] for t in c.get(f"/api/subjects/{sid}/topics", headers=h(A)).json()]
+
+
+def _all(c, sid):
+    return {t["title"]: t["hidden"] for t in c.get(f"/api/subjects/{sid}/topics?include_hidden=true", headers=h(A)).json()}
+
+
+def test_hide_and_unhide_topic(deck):
+    c, _, _, sid, _, topics = deck
+    r = c.patch(f"/api/topics/{topics['Beta']}", json={"hidden": True}, headers=h(A))
+    assert r.status_code == 200 and r.json()["hidden"] is True and r.json()["source"] == "model"
+    assert _visible(c, sid) == ["Alpha", "Gamma"]
+    assert _all(c, sid) == {"Alpha": False, "Beta": True, "Gamma": False}
+    r = c.patch(f"/api/topics/{topics['Beta']}", json={"hidden": False}, headers=h(A))
+    assert r.json()["hidden"] is False and _visible(c, sid) == ["Alpha", "Beta", "Gamma"]
+
+
+def test_topic_patch_needs_a_field(deck):
+    c, _, _, _, _, topics = deck
+    assert c.patch(f"/api/topics/{topics['Beta']}", json={}, headers=h(A)).status_code == 422
+
+
+def test_hidden_topic_refused_for_new_paper(deck):
+    c, _, _, sid, _, topics = deck
+    c.patch(f"/api/topics/{topics['Beta']}", json={"hidden": True}, headers=h(A))
+    tpl = c.post("/api/templates", json={"name": "t", "spec": SPEC}, headers=h(A)).json()
+    r = c.post("/api/papers", headers=h(A), json={
+        "subject_id": sid, "template_id": tpl["id"], "topic_ids": [topics["Beta"]], "title": "P"})
+    assert r.status_code == 422 and r.json()["error"]["message"] == "unknown topic"
+
+
+def test_non_member_cannot_hide(deck):
+    c, _, _, sid, _, topics = deck
+    assert c.patch(f"/api/topics/{topics['Beta']}", json={"hidden": True}, headers=h(B)).status_code == 404
+    assert _all(c, sid)["Beta"] is False
+
+
+def test_hidden_topic_stays_hidden_when_a_rebuild_renames_it(deck):
+    c, ctx, fake, sid, did, topics = deck
+    c.patch(f"/api/topics/{topics['Beta']}", json={"hidden": True}, headers=h(A))
+    _rebuild(ctx, did, fake, "m2", ("Alpha", 1, 2), ("Beta prime", 3, 4), ("Gamma", 5, 8))
+    assert _visible(c, sid) == ["Alpha", "Gamma"]
+    assert _all(c, sid) == {"Alpha": False, "Beta prime": True, "Gamma": False}
+
+
+def test_renamed_topic_gains_no_duplicate_after_rebuild(deck):
+    c, ctx, fake, sid, did, topics = deck
+    c.patch(f"/api/topics/{topics['Alpha']}", json={"title": "Faculty Alpha"}, headers=h(A))
+    _rebuild(ctx, did, fake, "m2", ("Alpha intro", 1, 2), ("Beta", 3, 4), ("Gamma", 5, 8))
+    assert _visible(c, sid) == ["Faculty Alpha", "Beta", "Gamma"]
+
+
+def test_retired_hidden_topic_leaves_the_hidden_list(deck):
+    c, ctx, fake, sid, did, topics = deck
+    c.patch(f"/api/topics/{topics['Beta']}", json={"hidden": True}, headers=h(A))
+    _rebuild(ctx, did, fake, "m2", ("Alpha", 1, 2), ("Middle", 3, 6), ("Gamma", 7, 8))
+    assert _all(c, sid) == {"Alpha": False, "Middle": False, "Gamma": False}
+
+
+def test_hidden_topic_does_not_break_existing_paper(client, ctx, paper):
+    sid = client.get(f"/api/papers/{paper}", headers=h(A)).json()["subject_id"]
+    tid = next(t["id"] for t in client.get(f"/api/subjects/{sid}/topics", headers=h(A)).json()
+               if t["title"] == "Decision trees")
+    assert client.patch(f"/api/topics/{tid}", json={"hidden": True}, headers=h(A)).status_code == 200
+    before = client.get(f"/api/papers/{paper}", headers=h(A))
+    assert before.status_code == 200
+    assert client.post(f"/api/papers/{paper}/slots/2/regenerate", headers=h(A)).status_code == 202
+    jobs(ctx)
+    after = client.get(f"/api/papers/{paper}", headers=h(A)).json()["slots"]
+    assert after[1]["revision"]["id"] != before.json()["slots"][1]["revision"]["id"]

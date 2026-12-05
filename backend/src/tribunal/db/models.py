@@ -110,6 +110,7 @@ class Topic(Base):
     source: Mapped[str] = mapped_column(String(20))
     created_at: Mapped[datetime] = _created()
     retired_at: Mapped[datetime | None] = _opt_time()  # set when a rebuilt outline no longer has it
+    hidden_at: Mapped[datetime | None] = _opt_time()  # set by faculty; outline rebuilds never change it
 
 
 class PaperTemplate(Base):
