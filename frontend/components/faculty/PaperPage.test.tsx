@@ -13,12 +13,15 @@ vi.mock('../../services/tribunalApi', async (orig) => ({
   exportJson: vi.fn(),
   getPassage: vi.fn(),
   fetchDocumentPdf: vi.fn(),
+  getDocument: vi.fn(),
+  fetchPageImage: vi.fn(),
 }));
 import {
-  ApiError, approveSlot, editSlot, exportJson, exportPdf, fetchDocumentPdf, getPaper, getPassage, options, regenerateSlot,
+  ApiError, approveSlot, editSlot, exportJson, exportPdf, fetchDocumentPdf, fetchPageImage, getDocument, getPaper, getPassage, options, regenerateSlot,
 } from '../../services/tribunalApi';
 import type { Paper, Revision, RevisionContent, Slot, Verification } from '../../services/tribunalTypes';
 import PaperPage from './PaperPage';
+import { ViewerProvider } from './PageViewer';
 
 const content = (o: Partial<RevisionContent> = {}): RevisionContent => ({
   question: 'What is X?', answer: 'Y', rubric: [{ criterion: 'Names Y', marks: 2 }], citations: ['ps1'],
@@ -51,7 +54,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('PaperPage', () => {
   it('shows header with timings and a card per slot', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot(), slot({ id: 's2', number: 2 })]));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     expect(await screen.findByText('Exam 1')).toBeTruthy();
     expect(screen.getByText('First question after 4 s')).toBeTruthy();
     expect(screen.getByText('Total 20 s')).toBeTruthy();
@@ -62,7 +65,7 @@ describe('PaperPage', () => {
 
   it('shows an evidence-gap slot with its detail, the hint and only Regenerate', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot({ status: 'evidence_gap', status_detail: 'No passages found', revision: null, citations: [] })]));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     const c = await screen.findByRole('article');
     expect(within(c).getByText('No passages found')).toBeTruthy();
     expect(within(c).getByText('Add a book that covers this topic, or choose another topic.')).toBeTruthy();
@@ -72,7 +75,7 @@ describe('PaperPage', () => {
   it('disables Regenerate while running', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.mocked(getPaper).mockResolvedValue(paper([slot({ status: 'running', revision: null })]));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     const b = await screen.findByRole('button', { name: 'Regenerate' }) as HTMLButtonElement;
     expect(b.disabled).toBe(true);
   });
@@ -80,7 +83,7 @@ describe('PaperPage', () => {
   it('shows the reviewer verdict when a dispute was escalated', async () => {
     const review = { verdict: 'faculty_review' as const, disputed: { verdict: 'revise', reasons: ['Answer unsupported'], model: 'm' } };
     vi.mocked(getPaper).mockResolvedValue(paper([slot({ status: 'needs_review', revision: rev({ review }) })]));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     expect(await screen.findByText(/Reviewer verdict: revise/)).toBeTruthy();
     expect(screen.getByText('Answer unsupported')).toBeTruthy();
   });
@@ -92,7 +95,7 @@ describe('PaperPage', () => {
       slot({ id: 's2', number: 2, question_type: 'numerical', status: 'needs_review',
         revision: rev({ id: 'r2', review: { verification: v('unsupported', 'Cannot parse') } }) }),
     ]));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await screen.findByText('Arithmetic check: pass');
     expect(screen.getByText('Matches')).toBeTruthy();
     expect(screen.getByText('Expression: 2 + 3')).toBeTruthy();
@@ -103,7 +106,7 @@ describe('PaperPage', () => {
   it('approve sends the shown revision id and reloads', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot({ revision: rev({ id: 'rev-9' }) })]));
     vi.mocked(approveSlot).mockResolvedValue({ slot_id: 's1', number: 1, status: 'approved', revision: rev() });
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     expect(approveSlot).toHaveBeenCalledWith('p1', 1, 'rev-9');
     await vi.waitFor(() => expect(getPaper).toHaveBeenCalledTimes(2));
@@ -114,7 +117,7 @@ describe('PaperPage', () => {
       .mockResolvedValueOnce(paper([slot()]))
       .mockResolvedValue(paper([slot({ revision: rev({ id: 'r2', content: content({ question: 'Edited by someone else' }) }) })]));
     vi.mocked(approveSlot).mockRejectedValue(new ApiError(409, 'conflict', 'revision is not current'));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     expect(await screen.findByText('This question changed since you opened it. The current version is shown below.')).toBeTruthy();
     expect(await screen.findByText('Edited by someone else')).toBeTruthy();
@@ -125,7 +128,7 @@ describe('PaperPage', () => {
   it('regenerates a slot', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
     vi.mocked(regenerateSlot).mockResolvedValue({ job_id: 'j' });
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await userEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
     expect(regenerateSlot).toHaveBeenCalledWith('p1', 1);
   });
@@ -134,7 +137,7 @@ describe('PaperPage', () => {
     const mcq = content({ options: ['a', 'b'], correct_option: 0, verification: { status: 'pass', detail: 'ok' } });
     vi.mocked(getPaper).mockResolvedValue(paper([slot({ question_type: 'mcq', revision: rev({ content: mcq }) })]));
     vi.mocked(editSlot).mockResolvedValue(rev());
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     const opt = screen.getByLabelText('Option 2');
     await userEvent.clear(opt);
@@ -155,7 +158,7 @@ describe('PaperPage', () => {
   it('keeps typed text and shows each detail after a 422', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
     vi.mocked(editSlot).mockRejectedValue(new ApiError(422, 'invalid', 'Edit rejected', ['question is blank', 'rubric marks do not add up']));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     const q = screen.getByLabelText('Question');
     await userEvent.clear(q);
@@ -174,7 +177,7 @@ describe('PaperPage', () => {
     ];
     vi.mocked(getPaper).mockResolvedValue(paper([slot({ revision: rev({ content: content({ question: 'The stem', parts }) }) })]));
     vi.mocked(editSlot).mockRejectedValue(new ApiError(422, 'invalid', 'Edit rejected', ['part (b) has a blank answer']));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     expect(await screen.findByText('The stem')).toBeTruthy();
     expect(screen.getByText('Part A q')).toBeTruthy();
     expect(screen.getByText('Part B q')).toBeTruthy();
@@ -193,30 +196,32 @@ describe('PaperPage', () => {
     expect(detail.closest('fieldset')!.textContent).toContain('Part (b)');
   });
 
-  it('views a passage and opens its page', async () => {
+  it('views a passage and opens its page in place', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
     vi.mocked(getPassage).mockResolvedValue({ id: 'ps1', document_id: 'd1', filename: 'f.pdf', page_number: 7, text: 'Passage body text', url: '/p' });
-    const blob = new Blob(['x']);
-    vi.mocked(fetchDocumentPdf).mockResolvedValue(blob);
-    const tab = { location: { href: '' }, close: vi.fn() };
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:u'), revokeObjectURL: vi.fn() }));
-    vi.stubGlobal('open', vi.fn(() => tab));
-    render(<PaperPage pid="p1" />);
+    vi.mocked(getDocument).mockResolvedValue({ id: 'd1', filename: 'f.pdf', status: 'ready', error: null, page_count: 12,
+      created_at: '', ready_at: null, searchable_seconds: null, excluded_pages: [] });
+    vi.mocked(fetchPageImage).mockResolvedValue(new Blob(['x']));
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:page'), revokeObjectURL: vi.fn() }));
+    const open = vi.fn();
+    vi.stubGlobal('open', open);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     expect(await screen.findByText(/page 7/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'View passage' }));
     expect(await screen.findByText('Passage body text')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Open page' }));
-    expect(fetchDocumentPdf).toHaveBeenCalledWith('d1');
-    await vi.waitFor(() => expect(tab.location.href).toBe('blob:u#page=7'));
+    expect(await screen.findByText('Page 7 of 12')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'f.pdf, page 7 of 12' })).toBeTruthy();
+    expect(fetchPageImage).toHaveBeenCalledWith('d1', 7);
+    expect(open).not.toHaveBeenCalled();
   });
-
   it('opens the paper PDF and answer key PDF', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
     vi.mocked(exportPdf).mockResolvedValue(new Blob(['x']));
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:u'), revokeObjectURL: vi.fn() }));
     const open = vi.fn(() => ({ location: { href: '' }, close: vi.fn() }));
     vi.stubGlobal('open', open);
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await userEvent.click(await screen.findByRole('button', { name: 'Paper (PDF)' }));
     await vi.waitFor(() => expect(exportPdf).toHaveBeenCalledWith('p1', 'paper'));
     await userEvent.click(screen.getByRole('button', { name: 'Answer key (PDF)' }));
@@ -227,7 +232,7 @@ describe('PaperPage', () => {
   it('shows an error when the browser blocks the PDF tab', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
     vi.stubGlobal('open', vi.fn(() => null));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await userEvent.click(await screen.findByRole('button', { name: 'Paper (PDF)' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/blocked/);
     expect(exportPdf).not.toHaveBeenCalled();
@@ -237,7 +242,7 @@ describe('PaperPage', () => {
     vi.useFakeTimers();
     vi.mocked(options).mockRejectedValue(new ApiError(500, 'x', 'Options down', ['detail']));
     vi.mocked(getPaper).mockResolvedValue(paper([slot({ status: 'running', revision: null })]));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByText('Options down')).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(3100));
@@ -250,7 +255,7 @@ describe('PaperPage', () => {
       [slot({ status: 'approved' }), slot({ id: 's2', number: 2 })],
       { subject_id: 'sub 1', timings: { first_question_seconds: 0.234, total_seconds: 12.06 } },
     ));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     expect(await screen.findByText('1 of 2 questions approved')).toBeTruthy();
     expect(screen.getByText('First question after 0.2 s')).toBeTruthy();
     expect(screen.getByText('Total 12.1 s')).toBeTruthy();
@@ -260,7 +265,7 @@ describe('PaperPage', () => {
   it('asks twice before regenerating an approved question', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot({ status: 'approved' })]));
     vi.mocked(regenerateSlot).mockResolvedValue({ job_id: 'j' });
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await userEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
     expect(regenerateSlot).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -273,7 +278,7 @@ describe('PaperPage', () => {
   it('disables Approve while the request runs', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
     vi.mocked(approveSlot).mockReturnValue(new Promise(() => {}));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     const b = await screen.findByRole('button', { name: 'Approve' }) as HTMLButtonElement;
     await userEvent.click(b);
     expect(b.disabled).toBe(true);
@@ -287,7 +292,7 @@ describe('PaperPage', () => {
     const create = vi.fn(() => 'blob:j');
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() }));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await userEvent.click(await screen.findByRole('button', { name: 'Answer key (JSON)' }));
     await vi.waitFor(() => expect(click).toHaveBeenCalled());
     expect(exportJson).toHaveBeenCalledWith('p1', 'key');
@@ -299,7 +304,7 @@ describe('PaperPage', () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
     vi.mocked(exportPdf).mockRejectedValue(new ApiError(409, 'export_blocked', 'Export blocked', ['question 1 is not approved', 'question 2 has a blank answer']));
     vi.stubGlobal('open', vi.fn(() => ({ location: { href: '' }, close: vi.fn() })));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await userEvent.click(await screen.findByRole('button', { name: 'Paper (PDF)' }));
     expect(await screen.findByText('Export blocked')).toBeTruthy();
     expect(screen.getByText('question 1 is not approved')).toBeTruthy();
@@ -312,7 +317,7 @@ describe('PaperPage', () => {
     vi.mocked(getPaper)
       .mockResolvedValueOnce(paper([slot({ status: 'pending', revision: null })]))
       .mockResolvedValue(paper([slot()]));
-    const { unmount } = render(<PaperPage pid="p1" />);
+    const { unmount } = render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(getPaper).toHaveBeenCalledTimes(1);
     await act(() => vi.advanceTimersByTimeAsync(3100));
@@ -325,7 +330,7 @@ describe('PaperPage', () => {
   it('stops polling on unmount', async () => {
     vi.useFakeTimers();
     vi.mocked(getPaper).mockResolvedValue(paper([slot({ status: 'running', revision: null })]));
-    const { unmount } = render(<PaperPage pid="p1" />);
+    const { unmount } = render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await act(() => vi.advanceTimersByTimeAsync(0));
     await act(() => vi.advanceTimersByTimeAsync(3100));
     const n = vi.mocked(getPaper).mock.calls.length;
@@ -339,7 +344,7 @@ describe('PaperPage', () => {
     const mcq = (id: string, n: number) => slot({ id, number: n, question_type: 'mcq',
       revision: rev({ id: `r${n}`, content: content({ options: ['a', 'b'], correct_option: 0 }) }) });
     vi.mocked(getPaper).mockResolvedValue(paper([mcq('s1', 1), mcq('s2', 2)]));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     const edits = await screen.findAllByRole('button', { name: 'Edit' });
     await userEvent.click(edits[0]);
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
@@ -352,7 +357,7 @@ describe('PaperPage', () => {
   it('shows the server message, not the changed message, for a 409 from regenerate', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
     vi.mocked(regenerateSlot).mockRejectedValue(new ApiError(409, 'conflict', 'slot is busy', ['a job is already running']));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     await userEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
     expect(await screen.findByText('slot is busy')).toBeTruthy();
     expect(screen.getByText('a job is already running')).toBeTruthy();
@@ -362,14 +367,14 @@ describe('PaperPage', () => {
 
   it('shows a load error from the server', async () => {
     vi.mocked(getPaper).mockRejectedValue(new ApiError(500, 'x', 'Server broke', ['why']));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     expect(await screen.findByText('Server broke')).toBeTruthy();
     expect(screen.getByText('why')).toBeTruthy();
   });
 
   it('shows the paper and question statuses as labels', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot({}), slot({ id: 's2', number: 2, status: 'needs_review' })]));
-    render(<PaperPage pid="p1" />);
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     expect(await screen.findByText('Needs review')).toBeTruthy();
     expect(screen.getAllByText('Drafted').length).toBe(2); // the paper and its first question
     expect(screen.queryByText('needs review')).toBeNull();

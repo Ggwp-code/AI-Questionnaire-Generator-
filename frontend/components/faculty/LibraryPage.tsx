@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchDocumentPdf, listDocuments, options, reprocessDocument, uploadDocument } from '../../services/tribunalApi';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { listDocuments, options, reprocessDocument, uploadDocument } from '../../services/tribunalApi';
 import type { ApiError } from '../../services/tribunalApi';
 import type { DocumentInfo } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
 import StatusBadge from './StatusBadge';
-import { openPdf } from './openPdf';
+import { InlineViewer, useViewer } from './PageViewer';
 import { seconds } from './seconds';
 import { usePolling } from './usePolling';
 
@@ -22,6 +22,8 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
   const [fileKey, setFileKey] = useState(0); // remounting the input is how a file input is cleared
   const [languages, setLanguages] = useState('');
   const [placeholder, setPlaceholder] = useState('');
+  const viewer = useViewer();
+  const inPlace = (owner: string) => viewer.state?.owner === owner && viewer.state.mode === 'inline';
 
   const [loaded, setLoaded] = useState(false);
   // Topics arrive when processing finishes, so a drop in busy documents is a change the header must see.
@@ -100,7 +102,8 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
           </thead>
           <tbody>
             {docs.map((d) => (
-              <tr key={d.id} className="border-b border-warm/50 align-top">
+              <Fragment key={d.id}>
+              <tr className="border-b border-warm-border align-top">
                 <td className="py-2 pr-4">{d.filename}</td>
                 <td className="pr-4"><StatusBadge status={d.status} /></td>
                 <td className="pr-4">{d.page_count ?? ''}</td>
@@ -112,11 +115,15 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
                 </td>
                 <td className="space-x-2 whitespace-nowrap">
                   <button type="button" className={button}
-                    onClick={() => act(() => openPdf(() => fetchDocumentPdf(d.id)))}>Open</button>
+                    onClick={() => viewer.open(d.id, 1, `document:${d.id}`)}>Open</button>
                   <button type="button" className={button} disabled={busy(d)}
                     onClick={() => act(() => reprocessDocument(d.id))}>Reprocess</button>
                 </td>
               </tr>
+              {inPlace(`document:${d.id}`) && (
+                <tr><td colSpan={5} className="pb-3"><InlineViewer owner={`document:${d.id}`} /></td></tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>

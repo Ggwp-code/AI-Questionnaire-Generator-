@@ -24,7 +24,7 @@ function Body({ c, slot }: { c: { question: string; answer: string; rubric: Rubr
       {c.rubric.length > 0 && (
         <ul className="list-disc pl-6">{c.rubric.map((r, i) => <li key={i}>{r.criterion} ({r.marks})</li>)}</ul>
       )}
-      {cites.map((x) => <PassageViewer key={x.passage_id} citation={x} />)}
+      {cites.map((x) => <PassageViewer key={x.passage_id} citation={x} questionNumber={slot.number} />)}
     </div>
   );
 }

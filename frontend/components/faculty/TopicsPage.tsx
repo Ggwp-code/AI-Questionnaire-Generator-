@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
-import { createTopic, fetchDocumentPdf, listTopics, renameTopic, setTopicHidden } from '../../services/tribunalApi';
+import { Fragment, useEffect, useState } from 'react';
+import { createTopic, listTopics, renameTopic, setTopicHidden } from '../../services/tribunalApi';
 import type { ApiError } from '../../services/tribunalApi';
 import type { Topic } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
-import { openPdf } from './openPdf';
+import { InlineViewer, useViewer } from './PageViewer';
 
 const SOURCE: Record<string, string> = {
   bookmark: 'From bookmarks', heading: 'From headings', model: 'Proposed by the model', faculty: 'Added by faculty',
@@ -17,6 +17,8 @@ export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
   const [newTitle, setNewTitle] = useState('');
+  const viewer = useViewer();
+  const inPlace = (owner: string) => viewer.state?.owner === owner && viewer.state.mode === 'inline';
 
   useEffect(() => {
     let live = true;
@@ -65,7 +67,8 @@ export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?
           </thead>
           <tbody>
             {visible.map((t) => (
-              <tr key={t.id} className="border-t border-warm align-top">
+              <Fragment key={t.id}>
+              <tr className="border-t border-warm-border align-top">
                 <td className="py-2">
                   {editing?.id === t.id ? (
                     <label>
@@ -88,7 +91,7 @@ export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?
                     <>
                       {t.document_id && t.page_start != null && (
                         <button type="button" className={button}
-                          onClick={() => act(() => openPdf(() => fetchDocumentPdf(t.document_id!), t.page_start!))}>
+                          onClick={() => viewer.open(t.document_id!, t.page_start!, `topic:${t.id}`)}>
                           Open page
                         </button>
                       )}
@@ -98,6 +101,10 @@ export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?
                   )}
                 </td>
               </tr>
+              {inPlace(`topic:${t.id}`) && (
+                <tr><td colSpan={4} className="pb-3"><InlineViewer owner={`topic:${t.id}`} /></td></tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>

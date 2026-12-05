@@ -7,6 +7,7 @@ import ErrorNotice from './components/faculty/ErrorNotice';
 import DashboardPage from './components/faculty/DashboardPage';
 import SubjectPage from './components/faculty/SubjectPage';
 import PaperPage from './components/faculty/PaperPage';
+import { ViewerProvider } from './components/faculty/PageViewer';
 
 const App: React.FC = () => {
   const devMode = import.meta.env.VITE_AUTH_MODE === 'dev';
@@ -44,7 +45,7 @@ const App: React.FC = () => {
       </header>
       <main className="mx-auto max-w-6xl space-y-4 px-6 py-8">
         <ErrorNotice error={error} />
-        {content}
+        <ViewerProvider>{content}</ViewerProvider>
       </main>
     </div>
   );

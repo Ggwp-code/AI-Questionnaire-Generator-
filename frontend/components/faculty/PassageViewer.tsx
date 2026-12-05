@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { fetchDocumentPdf, getPassage } from '../../services/tribunalApi';
+import { getPassage } from '../../services/tribunalApi';
 import type { ApiError } from '../../services/tribunalApi';
 import type { Citation, Passage } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
-import { openPdf } from './openPdf';
+import { InlineViewer, useViewer } from './PageViewer';
 
 const btn = 'rounded-full border border-warm px-3 py-1 text-xs hover:bg-warm/40';
 
-export default function PassageViewer({ citation }: { citation: Citation }) {
+export default function PassageViewer({ citation, questionNumber }: { citation: Citation; questionNumber: number }) {
+  const viewer = useViewer();
+  const owner = `citation:${questionNumber}:${citation.passage_id}`;
   const [passage, setPassage] = useState<Passage | null>(null);
   const [error, setError] = useState<ApiError | Error | null>(null);
 
@@ -15,10 +17,7 @@ export default function PassageViewer({ citation }: { citation: Citation }) {
     setError(null);
     getPassage(citation.passage_id).then(setPassage, setError);
   };
-  const open = () => {
-    setError(null);
-    openPdf(() => fetchDocumentPdf(citation.document_id), citation.page_number).catch(setError);
-  };
+  const open = () => viewer.open(citation.document_id, citation.page_number, owner);
 
   return (
     <div className="space-y-1">
@@ -31,6 +30,7 @@ export default function PassageViewer({ citation }: { citation: Citation }) {
           <button type="button" onClick={open} className={`${btn} mt-2`}>Open page</button>
         </div>
       )}
+      <InlineViewer owner={owner} />
     </div>
   );
 }
