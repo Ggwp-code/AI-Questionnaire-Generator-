@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { createTopic, fetchDocumentPdf, listTopics, renameTopic } from '../../services/tribunalApi';
+import { createTopic, fetchDocumentPdf, listTopics, renameTopic, setTopicHidden } from '../../services/tribunalApi';
 import type { ApiError } from '../../services/tribunalApi';
 import type { Topic } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
 import { openPdf } from './openPdf';
 
 const SOURCE: Record<string, string> = {
-  bookmark: 'From bookmarks', heading: 'From headings', faculty: 'Added by faculty',
+  bookmark: 'From bookmarks', heading: 'From headings', model: 'Proposed by the model', faculty: 'Added by faculty',
 };
 const button = 'rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50';
 const field = 'mt-1 block rounded-lg border border-warm px-3 py-2';
@@ -20,7 +20,7 @@ export default function TopicsPage({ sid }: { sid: string }) {
 
   useEffect(() => {
     let live = true;
-    listTopics(sid).then((t) => { if (live) { setTopics(t); setLoaded(true); } }, (e) => live && setError(e));
+    listTopics(sid, true).then((t) => { if (live) { setTopics(t); setLoaded(true); } }, (e) => live && setError(e));
     return () => { live = false; };
   }, [sid]);
 
@@ -34,6 +34,14 @@ export default function TopicsPage({ sid }: { sid: string }) {
     setTopics((ts) => ts.map((t) => (t.id === updated.id ? updated : t)));
     setEditing(null);
   });
+
+  const toggle = (id: string, hidden: boolean) => act(async () => {
+    const updated = await setTopicHidden(id, hidden);
+    setTopics((ts) => ts.map((t) => (t.id === updated.id ? updated : t)));
+  });
+
+  const visible = topics.filter((t) => !t.hidden);
+  const hidden = topics.filter((t) => t.hidden);
 
   const add = (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,7 +62,7 @@ export default function TopicsPage({ sid }: { sid: string }) {
             <tr><th className="py-2">Topic</th><th>Source</th><th>Pages</th><th /></tr>
           </thead>
           <tbody>
-            {topics.map((t) => (
+            {visible.map((t) => (
               <tr key={t.id} className="border-t border-warm align-top">
                 <td className="py-2">
                   {editing?.id === t.id ? (
@@ -83,6 +91,7 @@ export default function TopicsPage({ sid }: { sid: string }) {
                         </button>
                       )}
                       <button type="button" className={button} onClick={() => setEditing({ id: t.id, title: t.title })}>Rename</button>
+                      <button type="button" className={button} onClick={() => toggle(t.id, true)}>Hide</button>
                     </>
                   )}
                 </td>
@@ -92,6 +101,19 @@ export default function TopicsPage({ sid }: { sid: string }) {
         </table>
         {loaded && topics.length === 0 && <p className="py-4 text-ink/60">No topics yet.</p>}
       </div>
+      {hidden.length > 0 && (
+        <details className="text-sm text-ink">
+          <summary className="cursor-pointer py-2">Hidden topics ({hidden.length})</summary>
+          <ul className="space-y-2">
+            {hidden.map((t) => (
+              <li key={t.id} className="flex items-center gap-3">
+                <span>{t.title}</span>
+                <button type="button" className={button} onClick={() => toggle(t.id, false)}>Unhide</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <form onSubmit={add} className="flex flex-wrap items-end gap-3">
         <label className="text-sm text-ink">
           New topic

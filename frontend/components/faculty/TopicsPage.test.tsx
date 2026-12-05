@@ -8,13 +8,16 @@ vi.mock('../../services/tribunalApi', async (orig) => ({
   listTopics: vi.fn(),
   createTopic: vi.fn(),
   renameTopic: vi.fn(),
+  setTopicHidden: vi.fn(),
   fetchDocumentPdf: vi.fn(),
 }));
-import { ApiError, createTopic, fetchDocumentPdf, listTopics, renameTopic } from '../../services/tribunalApi';
+import {
+  ApiError, createTopic, fetchDocumentPdf, listTopics, renameTopic, setTopicHidden,
+} from '../../services/tribunalApi';
 import TopicsPage from './TopicsPage';
 
 const topic = (o: Partial<Topic>): Topic => ({
-  id: 't1', title: 'Alpha', document_id: 'd1', page_start: 3, page_end: 9, source: 'bookmark', ...o,
+  id: 't1', title: 'Alpha', document_id: 'd1', page_start: 3, page_end: 9, source: 'bookmark', hidden: false, ...o,
 });
 
 beforeEach(() => { vi.resetAllMocks(); });
@@ -122,5 +125,43 @@ describe('TopicsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add topic' }));
     expect(await screen.findByText('Invalid topic')).toBeTruthy();
     expect(screen.getByText('Title is too long')).toBeTruthy();
+  });
+  it('loads hidden topics too and lists them separately', async () => {
+    vi.mocked(listTopics).mockResolvedValue([topic({}), topic({ id: 't2', title: 'Beta', hidden: true })]);
+    render(<TopicsPage sid="s1" />);
+    const table = (await screen.findByText('Alpha')).closest('table')!;
+    expect(listTopics).toHaveBeenCalledWith('s1', true);
+    expect(within(table).queryByText('Beta')).toBeNull();
+    const hidden = screen.getByText('Hidden topics (1)').closest('details')!;
+    expect(within(hidden).getByText('Beta')).toBeTruthy();
+  });
+
+  it('hides a topic', async () => {
+    vi.mocked(listTopics).mockResolvedValue([topic({})]);
+    vi.mocked(setTopicHidden).mockResolvedValue(topic({ hidden: true }));
+    render(<TopicsPage sid="s1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Hide' }));
+    expect(setTopicHidden).toHaveBeenCalledWith('t1', true);
+    const hidden = (await screen.findByText('Hidden topics (1)')).closest('details')!;
+    expect(within(hidden).getByText('Alpha')).toBeTruthy();
+    expect(within(screen.getByRole('table')).queryByText('Alpha')).toBeNull();
+  });
+
+  it('unhides a topic', async () => {
+    vi.mocked(listTopics).mockResolvedValue([topic({ hidden: true })]);
+    vi.mocked(setTopicHidden).mockResolvedValue(topic({ hidden: false }));
+    render(<TopicsPage sid="s1" />);
+    await userEvent.click(await screen.findByText('Hidden topics (1)'));
+    await userEvent.click(screen.getByRole('button', { name: 'Unhide' }));
+    expect(setTopicHidden).toHaveBeenCalledWith('t1', false);
+    await vi.waitFor(() => expect(screen.queryByText(/Hidden topics/)).toBeNull());
+    expect(within(screen.getByRole('table')).getByText('Alpha')).toBeTruthy();
+  });
+
+  it('labels model topics', async () => {
+    vi.mocked(listTopics).mockResolvedValue([topic({ source: 'model' })]);
+    render(<TopicsPage sid="s1" />);
+    const row = (await screen.findByText('Alpha')).closest('tr')!;
+    expect(within(row).getByText('Proposed by the model')).toBeTruthy();
   });
 });

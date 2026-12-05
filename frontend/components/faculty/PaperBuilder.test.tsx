@@ -24,8 +24,8 @@ beforeEach(() => {
   vi.mocked(options).mockResolvedValue({ question_types: [], bloom_levels: [], difficulty_levels: [], default_ocr_languages: [] });
   vi.mocked(listTemplates).mockResolvedValue([{ id: 'tp1', name: 'Mid', version: 2, spec: { sections: [], total_marks: 10 } }]);
   vi.mocked(listTopics).mockResolvedValue([
-    { id: 'tc1', title: 'Alpha', document_id: null, page_start: null, page_end: null, source: 'faculty' },
-    { id: 'tc2', title: 'Beta', document_id: null, page_start: null, page_end: null, source: 'faculty' },
+    { id: 'tc1', title: 'Alpha', document_id: null, page_start: null, page_end: null, source: 'faculty', hidden: false },
+    { id: 'tc2', title: 'Beta', document_id: null, page_start: null, page_end: null, source: 'faculty', hidden: false },
   ]);
   vi.mocked(listDocuments).mockResolvedValue([doc('d1', 'ready'), doc('d2', 'processing'), doc('d3', 'ready')] as never);
 });

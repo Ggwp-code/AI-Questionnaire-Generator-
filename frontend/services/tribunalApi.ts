@@ -104,10 +104,13 @@ export async function fetchDocumentPdf(did: string): Promise<Blob> {
   return (await request(`/documents/${did}/file`)).blob();
 }
 
-export const listTopics = (sid: string) => json<Topic[]>(`/subjects/${sid}/topics`);
+export const listTopics = (sid: string, includeHidden = false) =>
+  json<Topic[]>(`/subjects/${sid}/topics${includeHidden ? '?include_hidden=true' : ''}`);
 export const createTopic = (sid: string, title: string) =>
   send<Topic>('POST', `/subjects/${sid}/topics`, { title });
 export const renameTopic = (tid: string, title: string) => send<Topic>('PATCH', `/topics/${tid}`, { title });
+export const setTopicHidden = (tid: string, hidden: boolean) =>
+  send<Topic>('PATCH', `/topics/${tid}`, { hidden });
 export const getPassage = (pid: string) => json<Passage>(`/passages/${pid}`);
 
 export const listTemplates = () => json<Template[]>('/templates');

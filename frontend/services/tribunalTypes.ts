@@ -27,6 +27,7 @@ export interface Topic {
   page_start: number | null;
   page_end: number | null;
   source: string;
+  hidden: boolean;
 }
 
 export interface Passage {
