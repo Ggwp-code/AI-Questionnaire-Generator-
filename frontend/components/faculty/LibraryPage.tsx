@@ -3,6 +3,7 @@ import { fetchDocumentPdf, listDocuments, options, reprocessDocument, uploadDocu
 import type { ApiError } from '../../services/tribunalApi';
 import type { DocumentInfo } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
+import StatusBadge from './StatusBadge';
 import { openPdf } from './openPdf';
 import { seconds } from './seconds';
 import { usePolling } from './usePolling';
@@ -11,7 +12,7 @@ const busy = (d: DocumentInfo) => d.status === 'queued' || d.status === 'process
 export const noUsablePages = (d: DocumentInfo) => !!d.page_count && d.excluded_pages.length >= d.page_count;
 const button = 'rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50';
 
-export default function LibraryPage({ sid }: { sid: string }) {
+export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged?: () => void }) {
   const [docs, setDocs] = useState<DocumentInfo[]>([]);
   // A poll must not wipe a refused upload or Open, so list and action errors are kept apart.
   const [listError, setListError] = useState<ApiError | Error | null>(null);
@@ -54,6 +55,7 @@ export default function LibraryPage({ sid }: { sid: string }) {
     setUploading(true);
     void act(async () => {
       await uploadDocument(sid, file, langs.length ? langs : undefined);
+      onChanged?.();
       setFile(null);
       setLanguages('');
       setFileKey((k) => k + 1);
@@ -89,7 +91,7 @@ export default function LibraryPage({ sid }: { sid: string }) {
             {docs.map((d) => (
               <tr key={d.id} className="border-b border-warm/50 align-top">
                 <td className="py-2 pr-4">{d.filename}</td>
-                <td className="pr-4">{d.status}</td>
+                <td className="pr-4"><StatusBadge status={d.status} /></td>
                 <td className="pr-4">{d.page_count ?? ''}</td>
                 <td className="pr-4 space-y-1">
                   {d.searchable_seconds != null && <p>Searchable after {seconds(d.searchable_seconds)} s</p>}
@@ -107,7 +109,7 @@ export default function LibraryPage({ sid }: { sid: string }) {
             ))}
           </tbody>
         </table>
-        {docs.length === 0 && <p className="py-4 text-ink/60">No books uploaded yet.</p>}
+        {docs.length === 0 && <p className="py-4 text-ink/60">No documents yet. Upload a PDF to start.</p>}
       </div>
     </div>
   );

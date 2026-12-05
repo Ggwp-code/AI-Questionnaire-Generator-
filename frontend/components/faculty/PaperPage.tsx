@@ -5,6 +5,7 @@ import type { Choice, Paper } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
 import { openPdf } from './openPdf';
 import { formatHash } from './route';
+import StatusBadge from './StatusBadge';
 import { seconds } from './seconds';
 import SlotCard from './SlotCard';
 import { usePolling } from './usePolling';
@@ -62,7 +63,7 @@ export default function PaperPage({ pid }: { pid: string }) {
           <header className="space-y-1">
             <h1 className="font-display text-2xl font-bold">{paper.title}</h1>
             <p className="text-sm text-ink/60">
-              <span>{paper.status}</span>
+              <StatusBadge status={paper.status} />
               <span className="ml-3">{`${approved} of ${paper.slots.length} questions approved`}</span>
               {t?.first_question_seconds != null && <span className="ml-3">{`First question after ${seconds(t.first_question_seconds)} s`}</span>}
               {t?.total_seconds != null && <span className="ml-3">{`Total ${seconds(t.total_seconds)} s`}</span>}

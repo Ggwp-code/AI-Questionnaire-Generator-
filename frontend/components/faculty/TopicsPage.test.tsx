@@ -164,4 +164,20 @@ describe('TopicsPage', () => {
     const row = (await screen.findByText('Alpha')).closest('tr')!;
     expect(within(row).getByText('Proposed by the model')).toBeTruthy();
   });
+
+  it('reports add, hide and unhide so the header counts refresh', async () => {
+    vi.mocked(listTopics).mockResolvedValue([topic({})]);
+    vi.mocked(createTopic).mockResolvedValue(topic({ id: 't9', title: 'Mine', source: 'faculty' }));
+    vi.mocked(setTopicHidden).mockResolvedValueOnce(topic({ hidden: true })).mockResolvedValueOnce(topic({ hidden: false }));
+    const onChanged = vi.fn();
+    render(<TopicsPage sid="s1" onChanged={onChanged} />);
+    await userEvent.type(await screen.findByLabelText('New topic'), 'Mine');
+    await userEvent.click(screen.getByRole('button', { name: 'Add topic' }));
+    await vi.waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    await userEvent.click(within(screen.getByText('Alpha').closest('tr')!).getByRole('button', { name: 'Hide' }));
+    await vi.waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+    await userEvent.click(await screen.findByText('Hidden topics (1)'));
+    await userEvent.click(screen.getByRole('button', { name: 'Unhide' }));
+    await vi.waitFor(() => expect(onChanged).toHaveBeenCalledTimes(3));
+  });
 });

@@ -7,10 +7,10 @@ import ErrorNotice from './ErrorNotice';
 import StatusBadge from './StatusBadge';
 import { formatHash } from './route';
 import { timeAgo } from './timeAgo';
+import { plural } from './plural';
 
 const panel = 'rounded-2xl bg-surface p-5 shadow-sm';
 const button = 'rounded-full bg-accent px-5 py-2 text-sm font-medium text-white hover:bg-accent-hover';
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function Tile({ label, value, icon: Icon }: { label: string; value: number; icon: typeof BookOpen }) {
   return (

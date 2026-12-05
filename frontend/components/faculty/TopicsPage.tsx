@@ -11,7 +11,7 @@ const SOURCE: Record<string, string> = {
 const button = 'rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50';
 const field = 'mt-1 block rounded-lg border border-warm px-3 py-2';
 
-export default function TopicsPage({ sid }: { sid: string }) {
+export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?: () => void }) {
   const [topics, setTopics] = useState<Topic[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<ApiError | Error | null>(null);
@@ -38,6 +38,7 @@ export default function TopicsPage({ sid }: { sid: string }) {
   const toggle = (id: string, hidden: boolean) => act(async () => {
     const updated = await setTopicHidden(id, hidden);
     setTopics((ts) => ts.map((t) => (t.id === updated.id ? updated : t)));
+    onChanged?.();
   });
 
   const visible = topics.filter((t) => !t.hidden);
@@ -50,6 +51,7 @@ export default function TopicsPage({ sid }: { sid: string }) {
       const created = await createTopic(sid, newTitle.trim());
       setTopics((ts) => [...ts, created]);
       setNewTitle('');
+      onChanged?.();
     });
   };
 

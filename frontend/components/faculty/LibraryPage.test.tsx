@@ -35,12 +35,12 @@ describe('LibraryPage', () => {
     ]);
     render(<LibraryPage sid="s1" />);
     const a = (await screen.findByText('a.pdf')).closest('tr')!;
-    expect(within(a).getByText('ready')).toBeTruthy();
+    expect(within(a).getByText('Ready')).toBeTruthy();
     expect(within(a).getByText('10')).toBeTruthy();
     expect(within(a).getByText('Searchable after 12 s')).toBeTruthy();
     expect(within(a).getByText('Pages kept out of evidence: 3, 7')).toBeTruthy();
     const b = screen.getByText('b.pdf').closest('tr')!;
-    expect(within(b).getByText('failed')).toBeTruthy();
+    expect(within(b).getByText('Failed')).toBeTruthy();
     expect(within(b).getByText('No usable text')).toBeTruthy();
   });
 
@@ -166,8 +166,24 @@ describe('LibraryPage', () => {
     expect(listDocuments).toHaveBeenCalledTimes(1);
     await act(() => vi.advanceTimersByTimeAsync(3100));
     expect(listDocuments).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('ready')).toBeTruthy();
+    expect(screen.getByText('Ready')).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(10000));
     expect(listDocuments).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a successful upload so the header counts refresh', async () => {
+    vi.mocked(listDocuments).mockResolvedValue([]);
+    vi.mocked(uploadDocument).mockResolvedValue({ document: doc({}), job_id: 'j' });
+    const onChanged = vi.fn();
+    render(<LibraryPage sid="s1" onChanged={onChanged} />);
+    await userEvent.upload(await screen.findByLabelText('PDF file'), new File(['x'], 'n.pdf', { type: 'application/pdf' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    await vi.waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it('says what to do with no documents', async () => {
+    vi.mocked(listDocuments).mockResolvedValue([]);
+    render(<LibraryPage sid="s1" />);
+    expect(await screen.findByText('No documents yet. Upload a PDF to start.')).toBeTruthy();
   });
 });

@@ -5,6 +5,7 @@ import ErrorNotice from './ErrorNotice';
 import PassageViewer from './PassageViewer';
 import SlotEditor from './SlotEditor';
 import StageHistory from './StageHistory';
+import StatusBadge from './StatusBadge';
 
 const SHOWN = ['drafted', 'needs_review', 'approved'];
 const btn = 'rounded-full border border-warm px-3 py-1 text-sm hover:bg-warm/40 disabled:opacity-50';
@@ -61,7 +62,7 @@ export default function SlotCard({ paper, slot, onChanged, types = [] }: {
       <p className="text-xs text-ink/60">
         <span>{types.find((t) => t.key === slot.question_type)?.label ?? slot.question_type}</span>
         {` | ${slot.marks} marks | ${slot.topic_title} | `}
-        <span>{slot.status.replace('_', ' ')}</span>
+        <StatusBadge status={slot.status} />
       </p>
       {slot.status_detail && <p className="text-sm">{slot.status_detail}</p>}
       {slot.status === 'evidence_gap' && <p className="text-sm text-ink/60">Add a book that covers this topic, or choose another topic.</p>}

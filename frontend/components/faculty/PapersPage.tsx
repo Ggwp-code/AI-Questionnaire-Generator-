@@ -5,6 +5,7 @@ import type { PaperSummary } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
 import PaperBuilder from './PaperBuilder';
 import { formatHash } from './route';
+import StatusBadge from './StatusBadge';
 
 export default function PapersPage({ sid }: { sid: string }) {
   const [papers, setPapers] = useState<PaperSummary[]>([]);
@@ -26,14 +27,14 @@ export default function PapersPage({ sid }: { sid: string }) {
           {papers.map((p) => (
             <tr key={p.id} className="border-t border-warm">
               <td className="py-2"><a href={formatHash({ view: 'paper', pid: p.id })} className="text-accent hover:underline">{p.title}</a></td>
-              <td>{p.status}</td>
+              <td><StatusBadge status={p.status} /></td>
               <td>{new Date(p.created_at).toLocaleString()}</td>
               <td>{`${p.template.name}, version ${p.template.version}`}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      {papers.length === 0 && !error && <p className="text-ink/60">No papers yet.</p>}
+      {papers.length === 0 && !error && <p className="text-ink/60">No papers yet. Build one to start.</p>}
       {building ? (
         <PaperBuilder sid={sid} onCreated={(pid) => { window.location.hash = formatHash({ view: 'paper', pid }); }} />
       ) : (

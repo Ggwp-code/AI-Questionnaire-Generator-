@@ -366,4 +366,12 @@ describe('PaperPage', () => {
     expect(await screen.findByText('Server broke')).toBeTruthy();
     expect(screen.getByText('why')).toBeTruthy();
   });
+
+  it('shows the paper and question statuses as labels', async () => {
+    vi.mocked(getPaper).mockResolvedValue(paper([slot({}), slot({ id: 's2', number: 2, status: 'needs_review' })]));
+    render(<PaperPage pid="p1" />);
+    expect(await screen.findByText('Needs review')).toBeTruthy();
+    expect(screen.getAllByText('Drafted').length).toBe(2); // the paper and its first question
+    expect(screen.queryByText('needs review')).toBeNull();
+  });
 });

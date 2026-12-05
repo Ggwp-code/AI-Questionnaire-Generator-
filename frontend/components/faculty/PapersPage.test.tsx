@@ -32,7 +32,7 @@ describe('PapersPage', () => {
     render(<PapersPage sid="s1" />);
     const link = await screen.findByRole('link', { name: 'Exam 1' });
     expect(link.getAttribute('href')).toBe('#/papers/p1');
-    expect(screen.getByText('drafted')).toBeTruthy();
+    expect(screen.getByText('Drafted')).toBeTruthy();
     expect(screen.getByText('Mid, version 2')).toBeTruthy();
   });
 
@@ -52,5 +52,11 @@ describe('PapersPage', () => {
     await userEvent.type(screen.getByLabelText('Paper title'), 'T');
     await userEvent.click(screen.getByRole('button', { name: 'Generate paper' }));
     await vi.waitFor(() => expect(window.location.hash).toBe('#/papers/p7'));
+  });
+
+  it('says what to do with no papers', async () => {
+    vi.mocked(listPapers).mockResolvedValue([]);
+    render(<PapersPage sid="s1" />);
+    expect(await screen.findByText('No papers yet. Build one to start.')).toBeTruthy();
   });
 });

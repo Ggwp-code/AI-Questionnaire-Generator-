@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ApiError, addMember, listSubjects } from '../../services/tribunalApi';
+import { ApiError, addMember, getDashboard, listSubjects } from '../../services/tribunalApi';
+import type { DashboardSubject } from '../../services/tribunalTypes';
 import { formatHash, type Tab } from './route';
 import ErrorNotice from './ErrorNotice';
 import PapersPage from './PapersPage';
 import LibraryPage from './LibraryPage';
 import TopicsPage from './TopicsPage';
+import { plural } from './plural';
 
 const TABS: [Tab, string][] = [['library', 'Library'], ['topics', 'Topics'], ['papers', 'Papers']];
 
@@ -12,7 +14,10 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
   const [email, setEmail] = useState('');
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [nameError, setNameError] = useState<ApiError | Error | null>(null);
+  const [countsError, setCountsError] = useState<ApiError | Error | null>(null);
   const [name, setName] = useState<string | null>(null);
+  const [counts, setCounts] = useState<DashboardSubject | null>(null);
+  const [changes, setChanges] = useState(0);
   const [added, setAdded] = useState<string | null>(null);
 
   useEffect(() => {
@@ -20,6 +25,18 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
     listSubjects().then((l) => live && setName(l.find((s) => s.id === sid)?.name ?? null), (e) => live && setNameError(e));
     return () => { live = false; };
   }, [sid]);
+
+  // The header counts follow the tabs: refetched when the tab changes and after the user's own changes in a tab.
+  useEffect(() => {
+    let live = true;
+    getDashboard().then((d) => {
+      if (!live) return;
+      setCounts(d.subjects.find((s) => s.id === sid) ?? null);
+      setCountsError(null);
+    }, (e) => live && setCountsError(e));
+    return () => { live = false; };
+  }, [sid, tab, changes]);
+  const onChanged = () => setChanges((n) => n + 1);
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,31 +54,50 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
 
   return (
     <section className="space-y-6">
-      <a href="#/subjects" className="text-sm text-accent hover:underline">All subjects</a>
+      <nav aria-label="Breadcrumb" className="text-sm">
+        <a href="#/" className="text-accent hover:underline">Dashboard</a>
+        {name && <span className="text-ink/60"> / {name}</span>}
+      </nav>
       <ErrorNotice error={nameError} />
-      {name && <h1 className="font-display text-2xl font-bold">{name}</h1>}
+      <header className="space-y-1">
+        {name && <h1 className="font-display text-3xl font-bold">{name}</h1>}
+        {counts && (
+          <p className="flex flex-wrap gap-x-4 text-sm text-ink/70">
+            <span>{plural(counts.documents, 'document')}</span>
+            <span>{plural(counts.topics, 'topic')}</span>
+            <span>{plural(counts.papers, 'paper')}</span>
+          </p>
+        )}
+      </header>
+      <ErrorNotice error={countsError} />
       <nav className="flex gap-2" aria-label="Subject sections">
         {TABS.map(([t, label]) => (
           <a key={t} href={formatHash({ view: 'subject', sid, tab: t })}
             aria-current={t === tab ? 'page' : undefined}
-            className={`rounded-full px-4 py-1.5 text-sm ${t === tab ? 'bg-accent text-white' : 'bg-surface text-ink'}`}>
+            className={`rounded-full px-4 py-1.5 text-sm ${t === tab ? 'bg-accent text-white' : 'bg-surface text-ink hover:text-accent'}`}>
             {label}
           </a>
         ))}
       </nav>
-      {tab === 'library' ? <LibraryPage sid={sid} /> : tab === 'topics' ? <TopicsPage sid={sid} /> : <PapersPage sid={sid} />}
-      <form onSubmit={add} className="flex flex-wrap items-end gap-3">
-        <label className="text-sm text-ink">
-          Colleague email
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 block rounded-lg border border-warm px-3 py-2" />
-        </label>
-        <button type="submit" className="rounded-full bg-accent px-5 py-2 text-sm font-medium text-white hover:bg-accent-hover">
-          Add colleague
-        </button>
-      </form>
-      <ErrorNotice error={error} />
-      {added && <p className="text-sm text-ink">Added {added}.</p>}
+      <div className="rounded-2xl bg-surface p-5 shadow-sm">
+        {tab === 'library' ? <LibraryPage sid={sid} onChanged={onChanged} />
+          : tab === 'topics' ? <TopicsPage sid={sid} onChanged={onChanged} /> : <PapersPage sid={sid} />}
+      </div>
+      <div className="space-y-3 rounded-2xl bg-surface p-5 shadow-sm">
+        <h2 className="font-display text-lg font-semibold">Members</h2>
+        <form onSubmit={add} className="flex flex-wrap items-end gap-3">
+          <label className="text-sm text-ink">
+            Colleague email
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+              className="mt-1 block rounded-lg border border-warm px-3 py-2" />
+          </label>
+          <button type="submit" className="rounded-full bg-accent px-5 py-2 text-sm font-medium text-white hover:bg-accent-hover">
+            Add colleague
+          </button>
+        </form>
+        <ErrorNotice error={error} />
+        {added && <p className="text-sm text-ink">Added {added}.</p>}
+      </div>
     </section>
   );
 }
