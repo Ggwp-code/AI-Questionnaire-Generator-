@@ -109,6 +109,17 @@ class OutlineConfig(_Strict):
     use_headings: bool
     contents_search_pages: PositiveInt
     max_topics: PositiveInt
+    # A model proposes sections when a PDF has no bookmarks; needs roles.outliner.
+    use_model: bool = False
+    model_min_sections: PositiveInt = 3
+    model_max_sections: PositiveInt = 12
+    model_digest_max_chars: PositiveInt = 24000
+
+    @model_validator(mode="after")
+    def _section_limits(self) -> OutlineConfig:
+        if self.model_min_sections > self.model_max_sections:
+            raise ValueError("model_min_sections must not exceed model_max_sections")
+        return self
 
 
 class IngestionConfig(_Strict):
