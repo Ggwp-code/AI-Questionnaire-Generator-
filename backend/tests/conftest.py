@@ -103,3 +103,44 @@ def make_subject(session, owner, name):
     session.add(SubjectMember(subject_id=subject.id, user_id=owner.id, role="owner"))
     session.flush()
     return subject
+
+
+DECK_TITLES = ["Shared memory", "Message passing", "Flexibility", "Cost", "Snooping", "Invalidation",
+               "Directories", "Locks"]
+# Slide-like pages: a title, a bullet and a footer that repeats on every page.
+DECK_PAGES = {n: f"{t}\nAbout {t.lower()} in practice\nGo, change the world" for n, t in enumerate(DECK_TITLES, 1)}
+
+
+class FakeOutliner:
+    """A model provider that answers every call with `reply`, or raises `error`."""
+
+    def __init__(self):
+        self.reply, self.error, self.users = "", None, []
+
+    def complete(self, role, system, user):
+        from tribunal.generation.providers.base import ProviderResult
+
+        self.users.append(user)
+        if self.error:
+            raise self.error
+        return ProviderResult(self.reply, role.model, 1, 1)
+
+
+def with_outliner(snapshot: ConfigSnapshot, use_model: bool = True, model: str = "stub-outliner",
+                  content_hash: str = "model") -> ConfigSnapshot:
+    cfg = snapshot.config
+    outline = cfg.ingestion.outline.model_copy(update={"use_model": use_model})
+    roles = {**cfg.roles, "outliner": cfg.roles["outliner"].model_copy(update={"model": model})}
+    return ConfigSnapshot(config=cfg.model_copy(update={
+        "ingestion": cfg.ingestion.model_copy(update={"outline": outline}), "roles": roles}),
+        content_hash=content_hash)
+
+
+@pytest.fixture
+def model_ctx(settings, fake_ocr):
+    """A context whose every provider is one FakeOutliner, and a snapshot with the outliner turned on."""
+    from tribunal.context import build_context
+
+    fake = FakeOutliner()
+    ctx = build_context(settings, ocr_override=fake_ocr, provider_factory=lambda name, cfg: fake, migrate=True)
+    return ctx, with_outliner(ctx.snapshot), fake

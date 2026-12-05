@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import pytest
-from conftest import make_subject, make_user
+from conftest import DECK_PAGES, make_subject, make_user, with_outliner
 from pdf_fixtures import FakeOcrEngine, digital_pdf, encrypted_pdf, mixed_pdf, scanned_pdf, zero_page_pdf
 from sqlalchemy import select
 
 from tribunal.context import build_context
 from tribunal.db.models import Document, Page, Paper, PaperTemplate, Passage, Slot, Topic
+from tribunal.generation.providers.base import ProviderError
 from tribunal.ingestion.ocr import OcrUnavailable
 from tribunal.ingestion.pipeline import extraction_version, ingest_document, page_flags
 from tribunal.retrieval.search import retrieve
@@ -371,3 +372,50 @@ def test_outline_change_retires_and_restores_topics(ctx):
     assert current() == {}
     _run(ctx, doc_id)
     assert current() == before
+
+
+DECK_PDF_PAGES = [DECK_PAGES[n] for n in sorted(DECK_PAGES)]
+THREE_SECTIONS = ('{"sections": [{"title": "Basics", "first_page": 1, "last_page": 3}, '
+                  '{"title": "Protocols", "first_page": 4, "last_page": 6}, '
+                  '{"title": "Synchronization", "first_page": 7, "last_page": 8}]}')
+
+
+def _topics(ctx):
+    with ctx.session_factory() as s:
+        return [(t.title, t.page_start, t.page_end, t.source)
+                for t in s.scalars(select(Topic).order_by(Topic.page_start))]
+
+
+def test_deck_without_bookmarks_gets_model_sections(model_ctx):
+    ctx, snap, fake = model_ctx
+    fake.reply = THREE_SECTIONS
+    doc_id = _doc(ctx, digital_pdf(DECK_PDF_PAGES))
+    ingest_document(ctx, snap, doc_id)
+    assert _topics(ctx) == [("Basics", 1, 3, "model"), ("Protocols", 4, 6, "model"),
+                            ("Synchronization", 7, 8, "model")]
+
+
+def test_bookmarks_skip_the_model(model_ctx):
+    ctx, snap, fake = model_ctx
+    fake.reply = THREE_SECTIONS
+    doc_id = _doc(ctx, digital_pdf(DECK_PDF_PAGES, [("Intro", 1), ("Protocols", 5)]))
+    ingest_document(ctx, snap, doc_id)
+    assert fake.users == [] and {t[3] for t in _topics(ctx)} == {"bookmark"}
+
+
+def test_model_failure_falls_back_to_headings(model_ctx):
+    ctx, snap, fake = model_ctx
+    fake.error = ProviderError("provider is down", transient=False)
+    pages = ["1 Shared memory\n" + DECK_PAGES[1], *DECK_PDF_PAGES[1:]]
+    doc_id = _doc(ctx, digital_pdf(pages))
+    ingest_document(ctx, snap, doc_id)
+    with ctx.session_factory() as s:
+        assert s.get(Document, doc_id).status == "ready"
+    assert [(t[0], t[3]) for t in _topics(ctx)] == [("1 Shared memory", "heading")]
+
+
+def test_extraction_version_tracks_the_outliner(snapshot):
+    def version(use_model, model="m1"):
+        return extraction_version(with_outliner(snapshot, use_model, model).config, ["eng"], "emb")
+
+    assert len({version(True, "m1"), version(True, "m2"), version(False)}) == 3

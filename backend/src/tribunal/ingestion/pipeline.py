@@ -14,6 +14,7 @@ from tribunal.errors import TribunalError, ValidationFailed
 from tribunal.ingestion.chunking import chunk_pages
 from tribunal.ingestion.outline import build_outline
 from tribunal.ingestion.pdf import read_pdf, read_toc
+from tribunal.ingestion.sections import propose_sections
 from tribunal.jobs.queue import ClaimedJob, owned_transaction
 from tribunal.runtime_config import ConfigSnapshot, RuntimeConfig, canonical_hash
 
@@ -39,6 +40,10 @@ def page_flags(text: str, languages: list[str] | tuple = ()) -> set[str]:
 
 def extraction_version(cfg: RuntimeConfig, languages: list[str], embedder_id: str) -> str:
     ing = cfg.ingestion
+    outliner = {}
+    if ing.outline.use_model:  # a new outliner model or prompt rebuilds the outline on reprocess
+        role = cfg.roles["outliner"]
+        outliner = {"outliner": {"model": role.model, "prompt": cfg.prompts[role.prompt].version}}
     return "x-" + canonical_hash({
         "parser": "pypdfium2", "parser_version": version("pypdfium2"),
         "ocr_engine": ing.ocr.engine, "languages": languages,
@@ -48,7 +53,7 @@ def extraction_version(cfg: RuntimeConfig, languages: list[str], embedder_id: st
         "embedder": embedder_id,
         "flag_rules": FLAG_RULES, "flag_formulas_on": sorted(ing.flag_formulas_on),
         "flag_tables_on": sorted(ing.flag_tables_on), "flagged_page_policy": ing.flagged_page_policy,
-        "outline": ing.outline.model_dump(mode="json"),
+        "outline": ing.outline.model_dump(mode="json"), **outliner,
     })[:12]
 
 
@@ -115,7 +120,11 @@ def _ingest(ctx, snapshot, document_id, storage_key, languages, subject_id, xv, 
     evidence = {n: t for n, t in texts.items() if n not in excluded}
     chunks = chunk_pages(evidence, cfg.retrieval.chunk_chars, cfg.retrieval.chunk_overlap_chars)
     vectors = embedder.embed([c.text for c in chunks]) if chunks else []
-    outline = build_outline(read_toc(data), texts, ing.outline, len(infos))
+    toc = read_toc(data)
+    proposed = None
+    if ing.outline.use_model and not (ing.outline.use_bookmarks and toc):
+        proposed = propose_sections(ctx, snapshot, texts, len(infos))  # before the fenced write, like OCR
+    outline = build_outline(toc, texts, ing.outline, len(infos), proposed)
 
     with owned_transaction(ctx.session_factory, owner) as session:
         # Passages and topics are never deleted: citations and slots reference them.

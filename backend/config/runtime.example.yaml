@@ -22,10 +22,16 @@ roles:
     model: "${TRIBUNAL_REASONER_MODEL:?model id for the reasoner role}"
     prompt: reviewer
     max_output_tokens: 2000
+  outliner:
+    provider: openai
+    model: "${TRIBUNAL_WRITER_MODEL:?model id for the writer role}"
+    prompt: outliner
+    max_output_tokens: 1500
 prompts:
   writer: {file: prompts/writer.yaml}
   reviewer: {file: prompts/reviewer.yaml}
   codegen: {file: prompts/codegen.yaml}
+  outliner: {file: prompts/outliner.yaml}
 retrieval:
   embedding: {provider: hashing, model: hashing-v1, dimensions: 256}
   chunk_chars: 800
@@ -57,7 +63,8 @@ ingestion:
   flag_formulas_on: [ocr]
   flag_tables_on: [ocr]
   flagged_page_policy: exclude
-  outline: {use_bookmarks: true, use_contents_page: true, use_headings: true, contents_search_pages: 12, max_topics: 60}
+  outline: {use_bookmarks: true, use_contents_page: true, use_headings: true, contents_search_pages: 12, max_topics: 60,
+            use_model: true, model_min_sections: 3, model_max_sections: 12, model_digest_max_chars: 24000}
 generation:
   question_types:
     short_answer: {label: "Short answer", enabled: true}

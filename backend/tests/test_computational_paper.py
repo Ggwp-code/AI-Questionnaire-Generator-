@@ -84,7 +84,7 @@ def test_numerical_paper_through_approval_and_export(settings, tmp_path, monkeyp
     assert run_once(ctx)
     slot, = client.get(path).json()["slots"]
     assert slot["status"] == "drafted", slot
-    assert calls == ["writer", "codegen", "reviewer"]
+    assert calls == ["outliner", "writer", "codegen", "reviewer"]  # the upload had no bookmarks
     assert client.get(f"{path}/export?part=key").status_code == 409
     assert client.post(f"{path}/slots/1/approve", json={"revision_id": slot["revision"]["id"]}).status_code == 200
     key = client.get(f"{path}/export?part=key").json()

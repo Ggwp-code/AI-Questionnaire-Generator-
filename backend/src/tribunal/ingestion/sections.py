@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+import logging
+from typing import TYPE_CHECKING
+
+from tribunal.generation.calls import call_with_retries
 from tribunal.generation.draft import DraftInvalid, clean_reply
+from tribunal.generation.prompts import render
+from tribunal.generation.providers.base import ProviderError
 from tribunal.ingestion.outline import OutlineEntry, norm_line, repeated_lines
+from tribunal.runtime_config import ConfigSnapshot
 from tribunal.textpolicy import TextPolicy
+
+if TYPE_CHECKING:
+    from tribunal.context import AppContext
+
+log = logging.getLogger(__name__)
 
 _LINE_CHARS = 120
 _TITLE_CHARS = 120
@@ -83,3 +95,21 @@ def parse_sections(text: str, policy: TextPolicy, last_page: int, min_sections: 
         previous_end = last
         out.append(OutlineEntry(title, first, last, "model"))
     return out
+
+
+def propose_sections(ctx: AppContext, snapshot: ConfigSnapshot, pages: dict[int, str],
+                     page_count: int) -> list[OutlineEntry] | None:
+    """The outliner's sections, or None (logged) when the model fails or its proposal is invalid."""
+    cfg = snapshot.config
+    o = cfg.ingestion.outline
+    digest, last_page = page_digest(pages, page_count, o.model_digest_max_chars)
+    provider, role = ctx.provider(snapshot, "outliner")
+    system, user = render(cfg.prompts[role.prompt], digest_block=digest, page_count=page_count,
+                          last_page=last_page, min_sections=o.model_min_sections, max_sections=o.model_max_sections)
+    try:
+        result = call_with_retries(lambda: provider.complete(role, system, user), cfg.retries)
+        return parse_sections(result.text, ctx.policy(snapshot), last_page, o.model_min_sections,
+                              o.model_max_sections)
+    except (ProviderError, SectionsInvalid) as exc:
+        log.warning("outline model fallback: %s", exc)
+        return None

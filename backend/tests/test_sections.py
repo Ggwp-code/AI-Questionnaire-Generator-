@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
+from conftest import DECK_PAGES
 
-from tribunal.ingestion.sections import SectionsInvalid, page_digest, parse_sections
+from tribunal.generation.providers.base import ProviderError
+from tribunal.ingestion.sections import SectionsInvalid, page_digest, parse_sections, propose_sections
 
 
 def _tag(n: int) -> str:
@@ -87,3 +90,32 @@ _BAD = {
 def test_parse_sections_rejects(policy, case):
     with pytest.raises(SectionsInvalid):
         parse_sections(_BAD[case], policy, 20, 2, 4)
+
+
+def _three() -> str:
+    return _reply(("Basics", 1, 3), ("Protocols", 4, 6), ("Synchronization", 7, 8))
+
+
+def test_propose_sections_uses_the_model_reply(model_ctx):
+    ctx, snap, fake = model_ctx
+    fake.reply = _three()
+    out = propose_sections(ctx, snap, DECK_PAGES, 8)
+    assert [(e.title, e.page_start, e.page_end) for e in out] == [
+        ("Basics", 1, 3), ("Protocols", 4, 6), ("Synchronization", 7, 8)]
+    assert "p1: Shared memory" in fake.users[0] and "Go, change the world" not in fake.users[0]
+
+
+def test_propose_sections_falls_back_on_provider_error(model_ctx, caplog):
+    ctx, snap, fake = model_ctx
+    fake.error = ProviderError("provider is down", transient=False)
+    with caplog.at_level(logging.WARNING, logger="tribunal.ingestion.sections"):
+        assert propose_sections(ctx, snap, DECK_PAGES, 8) is None
+    assert "outline model fallback" in caplog.text and "provider is down" in caplog.text
+
+
+def test_propose_sections_falls_back_on_an_invalid_reply(model_ctx, caplog):
+    ctx, snap, fake = model_ctx
+    fake.reply = '{"sections": []}'
+    with caplog.at_level(logging.WARNING, logger="tribunal.ingestion.sections"):
+        assert propose_sections(ctx, snap, DECK_PAGES, 8) is None
+    assert "outline model fallback" in caplog.text

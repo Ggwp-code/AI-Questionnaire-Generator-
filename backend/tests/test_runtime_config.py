@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from tribunal.errors import ConfigurationError
-from tribunal.runtime_config import load_runtime_config
+from tribunal.runtime_config import RuntimeConfig, load_runtime_config
 
 EXAMPLE = Path(__file__).parent.parent / "config" / "runtime.example.yaml"
 
@@ -186,3 +186,11 @@ def test_runtime_file_needs_the_pipeline_limits(tmp_path, test_env, change, prob
     with pytest.raises(ConfigurationError) as exc:
         load_runtime_config(p)
     assert problem in exc.value.problems
+
+
+def test_use_model_requires_the_outliner_role(test_env):
+    data = load_runtime_config(test_env["runtime"]).config.model_dump(mode="json")
+    data["ingestion"]["outline"]["use_model"] = True
+    del data["roles"]["outliner"]
+    with pytest.raises(ValueError, match="roles.outliner is required when ingestion.outline.use_model is true"):
+        RuntimeConfig.model_validate(data)

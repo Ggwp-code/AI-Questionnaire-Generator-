@@ -16,6 +16,7 @@ from tribunal.generation.providers import make_provider
 from tribunal.generation.providers.base import ProviderError
 from tribunal.generation.providers.openai_provider import OpenAIProvider
 from tribunal.generation.providers.stub import StubProvider
+from tribunal.ingestion.sections import parse_sections
 from tribunal.runtime_config import PromptTemplate, ProviderConfig, RoleConfig
 
 
@@ -133,3 +134,14 @@ def test_context_uses_provider_factory(settings, fake_ocr):
     assert c.provider(c.snapshot, "writer")[0] is sentinel
     c.provider(c.snapshot, "reviewer")
     assert calls == ["stub"]
+
+
+def test_stub_answers_the_outliner_prompt(policy):
+    digest = "\n".join(f"p{n}: Slide {n}" for n in range(1, 10))
+    reply = StubProvider(PCFG).complete(ROLE, "", f'{digest}\nReply with: {{"sections": []}}').text
+    assert [(e.page_start, e.page_end) for e in parse_sections(reply, policy, 9, 3, 12)] == [(1, 3), (4, 6), (7, 9)]
+
+
+def test_stub_outliner_needs_three_pages():
+    reply = StubProvider(PCFG).complete(ROLE, "", 'p1: A\np2: B\nReply with: {"sections": []}').text
+    assert json.loads(reply) == {"sections": []}

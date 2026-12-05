@@ -267,6 +267,8 @@ class RuntimeConfig(_Strict):
                 problems.append(f"roles.{name}.prompt '{role.prompt}' is not defined under prompts")
         if "writer" not in self.roles:
             problems.append("roles.writer is required")
+        if self.ingestion.outline.use_model and "outliner" not in self.roles:
+            problems.append("roles.outliner is required when ingestion.outline.use_model is true")
         if self.generation.reviewer_enabled and "reviewer" not in self.roles:
             problems.append("roles.reviewer is required when generation.reviewer_enabled is true")
         if self.generation.escalate_disputed_reviews and "reasoner" not in self.roles:

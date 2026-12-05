@@ -17,9 +17,15 @@ roles:
     model: "stub-reasoner"
     prompt: reviewer
     max_output_tokens: 2000
+  outliner:
+    provider: stub
+    model: "stub-outliner"
+    prompt: outliner
+    max_output_tokens: 1500
 prompts:
   writer: {file: ../../config/prompts/writer.yaml}
   reviewer: {file: ../../config/prompts/reviewer.yaml}
+  outliner: {file: ../../config/prompts/outliner.yaml}
 retrieval:
   embedding: {provider: hashing, model: hashing-v1, dimensions: 256}
   chunk_chars: 800
