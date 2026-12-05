@@ -32,7 +32,8 @@ if [ "$files" != "0" ]; then
 fi
 
 dc exec -T db pg_restore -U tribunal -d tribunal --no-owner --exit-on-error < "$BACKUP/db.dump"
-dc run --rm --no-deps -T -v tribunal_storage:/data/storage -v "$BACKUP":/in:ro --entrypoint sh db \
-  -c 'tar xzf /in/storage.tgz -C /data/storage && chown -R 10010:10010 /data/storage'
+# Streamed on stdin, not bind-mounted: Docker Desktop shares only some host paths with its VM.
+dc run --rm --no-deps -T -v tribunal_storage:/data/storage --entrypoint sh db \
+  -c 'tar xzf - -C /data/storage && chown -R 10010:10010 /data/storage' < "$BACKUP/storage.tgz"
 dc up -d --build
 echo "restored from $BACKUP; the stack is starting (migrations run first)"

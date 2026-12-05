@@ -19,6 +19,9 @@ database, the API or the Internet.
    Members of the `docker` group are root-equivalent on this machine; add nobody else to it.
 4. Check: `docker info` and `docker compose version` both work without `sudo`.
 
+Docker Desktop for Linux also works, but it runs only while you are logged in to the desktop: start it at login with
+`systemctl --user enable docker-desktop`. For a machine that must serve while nobody is logged in, use Docker Engine as above.
+
 ## 2. Cloudflare
 
 You need the domain `happypaperfinds.fyi` in your Cloudflare account. Zero Trust is the Cloudflare product
@@ -134,6 +137,8 @@ Restore, also the way to move to another machine:
    database or the storage volume is not empty, restores the dump and the uploaded files (owned by uid 10010,
    the application user), then starts the whole stack; migrations run first.
 4. Repeat the checks in section 5 (signing in and finding the earlier subject and paper).
+   Compose then warns that the volume `tribunal_storage` "was not created by Docker Compose" (restore creates it);
+   the warning is harmless.
 
 Test a restore once before you need it: `docker compose ... down -v` removes the volumes (and all data), so only
 do that after a backup you have verified exists. First run `ls -l <backup-dir>`: it must show `db.dump`,
