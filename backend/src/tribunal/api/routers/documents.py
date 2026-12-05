@@ -15,6 +15,7 @@ from tribunal.context import AppContext
 from tribunal.db.models import Document, Page, Passage, Topic, User
 from tribunal.db.types import new_id, utcnow
 from tribunal.errors import Conflict, NotFound, TribunalError, ValidationFailed
+from tribunal.ingestion.render import PageRenderer
 from tribunal.jobs.queue import enqueue
 
 router = APIRouter(prefix="/api")
@@ -109,6 +110,37 @@ def list_documents(sid: str, user: User = Depends(current_user), session: Sessio
                                   .order_by(Page.page_number)):
         excluded.setdefault(did, []).append(n)
     return [_doc_json(d, excluded.get(d.id, [])) for d in docs]
+
+
+RENDERER = PageRenderer()  # keyed by document id; one per API process
+
+
+def _member_document(session: Session, did: str, user: User) -> Document:
+    doc = session.get(Document, did)
+    if doc is None:
+        raise NotFound("document not found")
+    require_member(session, doc.subject_id, user)
+    return doc
+
+
+@router.get("/documents/{did}")
+def get_document(did: str, user: User = Depends(current_user), session: Session = DB,
+                 ctx: AppContext = Depends(get_ctx)) -> dict:
+    doc = _member_document(session, did, user)
+    excluded = list(session.scalars(select(Page.page_number).where(Page.document_id == did, Page.excluded)
+                                    .order_by(Page.page_number)))
+    out = _doc_json(doc, excluded)
+    if out["page_count"] is None:  # not ingested yet: count from the PDF itself
+        out["page_count"] = RENDERER.page_count(did, lambda: ctx.store.get(doc.storage_key))
+    return out
+
+
+@router.get("/documents/{did}/pages/{n}")
+def page_image(did: str, n: int, user: User = Depends(current_user), session: Session = DB,
+               ctx: AppContext = Depends(get_ctx)) -> Response:
+    doc = _member_document(session, did, user)
+    image = RENDERER.render(did, lambda: ctx.store.get(doc.storage_key), n)
+    return Response(content=image, media_type="image/webp", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.get("/documents/{did}/file")

@@ -728,3 +728,44 @@ def test_dashboard_for_a_user_with_nothing(client):
     d = _dash(client, "new@example.com")
     assert d["counts"] == {"subjects": 0, "documents": 0, "papers": 0, "awaiting_approval": 0}
     assert d["recent_papers"] == [] and d["subjects"] == []
+
+
+def test_document_route_gives_name_and_page_count(client, ctx):
+    sid = mk_subject(client)
+    did = upload(client, sid).json()["document"]["id"]
+    d = client.get(f"/api/documents/{did}", headers=h(A)).json()
+    assert (d["filename"], d["page_count"], d["status"]) == ("d.pdf", 2, "queued")  # counted from the PDF
+    jobs(ctx)
+    assert client.get(f"/api/documents/{did}", headers=h(A)).json()["page_count"] == 2
+
+
+def test_page_image(client, ready):
+    _, did = ready
+    r = client.get(f"/api/documents/{did}/pages/1", headers=h(A))
+    assert r.status_code == 200 and r.headers["content-type"] == "image/webp"
+    assert r.headers["cache-control"] == "private, max-age=3600" and r.content[8:12] == b"WEBP"
+
+
+def test_page_out_of_range(client, ready):
+    _, did = ready
+    for n in (0, 3):
+        r = client.get(f"/api/documents/{did}/pages/{n}", headers=h(A))
+        assert r.status_code == 404 and r.json()["error"]["message"] == "page not found"
+
+
+def test_page_and_document_routes_are_member_only(client, ready):
+    _, did = ready
+    assert client.get(f"/api/documents/{did}", headers=h(B)).status_code == 404
+    assert client.get(f"/api/documents/{did}/pages/1", headers=h(B)).status_code == 404
+
+
+def test_page_of_an_unreadable_pdf(client, ctx, ready):
+    _, did = ready
+    with ctx.session_factory() as s:
+        key = s.get(Document, did).storage_key
+    ctx.store.put(key, b"%PDF-broken")
+    import tribunal.api.routers.documents as documents
+
+    documents.RENDERER = documents.PageRenderer()  # forget the copy opened by earlier requests
+    r = client.get(f"/api/documents/{did}/pages/1", headers=h(A))
+    assert r.status_code == 422 and r.json()["error"]["message"] == "file is not a readable PDF"
