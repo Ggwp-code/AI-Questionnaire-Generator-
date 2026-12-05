@@ -104,6 +104,10 @@ export const reprocessDocument = (did: string) =>
 export async function fetchDocumentPdf(did: string): Promise<Blob> {
   return (await request(`/documents/${did}/file`)).blob();
 }
+export const getDocument = (did: string) => json<DocumentInfo>(`/documents/${did}`);
+export async function fetchPageImage(did: string, page: number): Promise<Blob> {
+  return (await request(`/documents/${did}/pages/${page}`)).blob();
+}
 
 export const listTopics = (sid: string, includeHidden = false) =>
   json<Topic[]>(`/subjects/${sid}/topics${includeHidden ? '?include_hidden=true' : ''}`);
