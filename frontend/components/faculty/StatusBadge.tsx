@@ -1,5 +1,5 @@
-const NEUTRAL = 'bg-warm/60 text-ink';
-const BUSY = 'bg-accent/15 text-accent';
+const NEUTRAL = 'bg-warm-100 text-ink'; // the theme's warm has shades only, no plain colour
+const BUSY = 'bg-accent/15 text-accent-hover'; // the darker orange keeps small text readable
 const GOOD = 'bg-green-100 text-green-800';
 const WARN = 'bg-amber-100 text-amber-900';
 const BAD = 'bg-red-100 text-red-800';

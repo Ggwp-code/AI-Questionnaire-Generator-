@@ -37,7 +37,7 @@ const App: React.FC = () => {
           <div className="flex items-center gap-3 text-sm">
             <span>{user?.email}</span>
             {user?.is_admin && (
-              <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-medium text-accent">Admin</span>
+              <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-medium text-accent-hover">Admin</span>
             )}
           </div>
         </div>

@@ -83,4 +83,10 @@ describe('DashboardPage', () => {
     expect(within(tile('Subjects')).getByText('3')).toBeTruthy();
     expect((screen.getByLabelText('Subject name') as HTMLInputElement).value).toBe('');
   });
+
+  it('announces that it is loading', () => {
+    vi.mocked(getDashboard).mockReturnValue(new Promise(() => {}));
+    render(<DashboardPage />);
+    expect(screen.getByRole('status').textContent).toBe('Loading dashboard');
+  });
 });

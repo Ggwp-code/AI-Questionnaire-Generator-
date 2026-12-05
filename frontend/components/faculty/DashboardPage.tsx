@@ -53,7 +53,11 @@ export default function DashboardPage() {
         <p className="text-sm text-ink/70">Your subjects, their material and the papers built from it.</p>
       </div>
       <ErrorNotice error={error} />
-      {!data && !error && <div aria-busy="true" className="h-40 animate-pulse rounded-2xl bg-surface" />}
+      {!data && !error && (
+        <div role="status" aria-busy="true" className="h-40 animate-pulse rounded-2xl bg-surface">
+          <span className="sr-only">Loading dashboard</span>
+        </div>
+      )}
       {data && (
         <>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
@@ -68,7 +72,7 @@ export default function DashboardPage() {
               {data.recent_papers.length === 0 && (
                 <p className="text-sm text-ink/60">No papers yet. Open a subject to build one.</p>
               )}
-              <ul className="divide-y divide-warm">
+              <ul className="divide-y divide-warm-border">
                 {data.recent_papers.map((p) => (
                   <li key={p.id}>
                     <a href={formatHash({ view: 'paper', pid: p.id })}

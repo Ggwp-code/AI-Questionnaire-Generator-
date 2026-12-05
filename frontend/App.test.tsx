@@ -38,7 +38,7 @@ describe('App', () => {
     vi.stubEnv('VITE_AUTH_MODE', 'prod');
     vi.mocked(me).mockResolvedValue({ id: 'u1', email: 'me@x.y', is_admin: true });
     render(<App />);
-    expect(await screen.findByText('Admin')).toBeTruthy();
+    expect((await screen.findByText('Admin')).className).toMatch(/text-accent-hover/);
   });
   it('never renders DevSignIn in a non-dev build', async () => {
     vi.stubEnv('VITE_AUTH_MODE', 'prod');

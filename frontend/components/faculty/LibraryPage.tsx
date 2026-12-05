@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchDocumentPdf, listDocuments, options, reprocessDocument, uploadDocument } from '../../services/tribunalApi';
 import type { ApiError } from '../../services/tribunalApi';
 import type { DocumentInfo } from '../../services/tribunalTypes';
@@ -23,9 +23,20 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
   const [languages, setLanguages] = useState('');
   const [placeholder, setPlaceholder] = useState('');
 
+  const [loaded, setLoaded] = useState(false);
+  // Topics arrive when processing finishes, so a drop in busy documents is a change the header must see.
+  const busyCount = useRef<number | null>(null);
+  const changed = useRef(onChanged);
+  changed.current = onChanged;
+
   const refresh = useCallback(async () => {
     try {
-      setDocs(await listDocuments(sid));
+      const list = await listDocuments(sid);
+      const nowBusy = list.filter(busy).length;
+      if (busyCount.current !== null && nowBusy < busyCount.current) changed.current?.();
+      busyCount.current = nowBusy;
+      setDocs(list);
+      setLoaded(true);
       setListError(null);
     } catch (err) {
       setListError(err as Error);
@@ -109,7 +120,9 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
             ))}
           </tbody>
         </table>
-        {docs.length === 0 && <p className="py-4 text-ink/60">No documents yet. Upload a PDF to start.</p>}
+        {loaded && !listError && docs.length === 0 && (
+          <p className="py-4 text-ink/60">No documents yet. Upload a PDF to start.</p>
+        )}
       </div>
     </div>
   );

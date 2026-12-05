@@ -79,7 +79,7 @@ describe('TopicsPage', () => {
     cleanup();
     vi.mocked(listTopics).mockResolvedValue([]);
     render(<TopicsPage sid="s1" />);
-    expect(await screen.findByText('No topics yet.')).toBeTruthy();
+    expect(await screen.findByText('No topics yet. Upload a PDF or add one below.')).toBeTruthy();
   });
 
   it('renames and shows the server response', async () => {

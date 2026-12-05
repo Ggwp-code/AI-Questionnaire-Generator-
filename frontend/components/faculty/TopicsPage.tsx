@@ -101,7 +101,7 @@ export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?
             ))}
           </tbody>
         </table>
-        {loaded && topics.length === 0 && <p className="py-4 text-ink/60">No topics yet.</p>}
+        {loaded && topics.length === 0 && <p className="py-4 text-ink/60">No topics yet. Upload a PDF or add one below.</p>}
       </div>
       {hidden.length > 0 && (
         <details className="text-sm text-ink">

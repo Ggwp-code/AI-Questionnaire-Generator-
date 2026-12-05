@@ -24,4 +24,10 @@ describe('StatusBadge', () => {
     expect(screen.getByText('Failed').className).toMatch(/red/);
     expect(screen.getByText('Approved').className).toMatch(/green/);
   });
+
+  it('uses colours the theme defines and readable text on the busy tone', () => {
+    render(<><StatusBadge status="queued" /><StatusBadge status="running" /></>);
+    expect(screen.getByText('Queued').className).toMatch(/bg-warm-100/);
+    expect(screen.getByText('Generating').className).toMatch(/text-accent-hover/);
+  });
 });

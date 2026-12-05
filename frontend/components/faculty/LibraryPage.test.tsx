@@ -186,4 +186,26 @@ describe('LibraryPage', () => {
     render(<LibraryPage sid="s1" />);
     expect(await screen.findByText('No documents yet. Upload a PDF to start.')).toBeTruthy();
   });
+
+  it('reports when processing finishes, since that is when topics arrive', async () => {
+    vi.useFakeTimers();
+    vi.mocked(listDocuments)
+      .mockResolvedValueOnce([doc({ status: 'processing' })])
+      .mockResolvedValue([doc({ status: 'ready' })]);
+    const onChanged = vi.fn();
+    render(<LibraryPage sid="s1" onChanged={onChanged} />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(onChanged).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('does not claim an empty library before it loads or when loading fails', async () => {
+    vi.mocked(listDocuments).mockRejectedValue(new ApiError(500, 'boom', 'List failed', []));
+    render(<LibraryPage sid="s1" />);
+    expect(screen.queryByText(/No documents yet/)).toBeNull();
+    expect(await screen.findByText('List failed')).toBeTruthy();
+    expect(screen.queryByText(/No documents yet/)).toBeNull();
+  });
 });
