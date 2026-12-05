@@ -651,3 +651,80 @@ def test_topics_stay_in_page_order_after_a_partial_rebuild(deck):
     c, ctx, fake, sid, did, _ = deck
     _rebuild(ctx, did, fake, "m2", ("Intro", 1, 3), ("Gamma", 4, 6), ("Tail", 7, 8))
     assert _visible(c, sid) == ["Intro", "Gamma", "Tail"]
+
+
+def _dash(client, who=A):
+    r = client.get("/api/dashboard", headers=h(who))
+    assert r.status_code == 200
+    return r.json()
+
+
+def test_dashboard_summarises_the_users_subjects(client, ctx, paper):
+    mk_subject(client, A, "Empty")
+    d = _dash(client)
+    assert d["user"] == {"email": A, "is_admin": False}
+    assert d["counts"] == {"subjects": 2, "documents": 1, "papers": 1, "awaiting_approval": 1}
+    rp, = d["recent_papers"]
+    assert (rp["id"], rp["title"], rp["subject_name"], rp["status"], rp["questions"], rp["approved"]) == (
+        paper, "P", "S", "drafted", 3, 0)
+    assert [(s["name"], s["role"], s["documents"], s["topics"], s["papers"]) for s in d["subjects"]] == [
+        ("S", "owner", 1, 1, 1), ("Empty", "owner", 0, 0, 0)]
+    assert rp["subject_id"] == d["subjects"][0]["id"]
+
+
+def test_dashboard_waiting_needs_a_drafted_paper_with_unapproved_questions(client, ctx, paper):
+    assert approve_slot(client, paper, 1).status_code == 200
+    d = _dash(client)
+    assert d["recent_papers"][0]["approved"] == 1 and d["counts"]["awaiting_approval"] == 1
+    assert approve_slot(client, paper, 2).status_code == 200 and approve_slot(client, paper, 3).status_code == 200
+    d = _dash(client)
+    assert d["recent_papers"][0]["approved"] == 3 and d["counts"]["awaiting_approval"] == 0
+    with ctx.session_factory.begin() as s:
+        for slot in s.scalars(select(Slot).where(Slot.paper_id == paper)):
+            slot.status = "drafted"
+        s.get(Paper, paper).status = "running"
+    assert _dash(client)["counts"]["awaiting_approval"] == 0  # not drafted yet, so not waiting
+
+
+def test_dashboard_topics_match_the_topics_tab(client, paper):
+    sid = _dash(client)["subjects"][0]["id"]
+    client.post(f"/api/subjects/{sid}/topics", json={"title": "Extra"}, headers=h(A))
+    tid = next(t["id"] for t in client.get(f"/api/subjects/{sid}/topics", headers=h(A)).json()
+               if t["title"] == "Decision trees")
+    client.patch(f"/api/topics/{tid}", json={"hidden": True}, headers=h(A))
+    listed = client.get(f"/api/subjects/{sid}/topics", headers=h(A)).json()
+    assert _dash(client)["subjects"][0]["topics"] == len(listed) == 1
+
+
+def test_dashboard_lists_the_five_newest_papers_across_subjects(client, ctx):
+    tpl = client.post("/api/templates", json={"name": "t", "spec": SPEC}, headers=h(A)).json()
+    subjects = []
+    for name in ("One", "Two"):
+        sid = mk_subject(client, A, name)
+        assert upload(client, sid).status_code == 202
+        tid = client.post(f"/api/subjects/{sid}/topics", json={"title": "Trees"}, headers=h(A)).json()["id"]
+        subjects.append((sid, tid))
+    jobs(ctx)
+    for n in range(1, 7):
+        sid, tid = subjects[n % 2]
+        r = client.post("/api/papers", headers=h(A), json={
+            "subject_id": sid, "template_id": tpl["id"], "topic_ids": [tid], "title": f"P{n}"})
+        assert r.status_code == 202
+    d = _dash(client)
+    assert [p["title"] for p in d["recent_papers"]] == ["P6", "P5", "P4", "P3", "P2"]
+    assert d["counts"]["papers"] == 6
+
+
+def test_dashboard_is_scoped_to_membership(client, paper):
+    mk_subject(client, B, "Theirs")
+    mine = _dash(client)
+    assert "Theirs" not in [s["name"] for s in mine["subjects"]] and mine["counts"]["subjects"] == 1
+    theirs = _dash(client, B)
+    assert theirs["counts"] == {"subjects": 1, "documents": 0, "papers": 0, "awaiting_approval": 0}
+    assert theirs["recent_papers"] == [] and [s["name"] for s in theirs["subjects"]] == ["Theirs"]
+
+
+def test_dashboard_for_a_user_with_nothing(client):
+    d = _dash(client, "new@example.com")
+    assert d["counts"] == {"subjects": 0, "documents": 0, "papers": 0, "awaiting_approval": 0}
+    assert d["recent_papers"] == [] and d["subjects"] == []

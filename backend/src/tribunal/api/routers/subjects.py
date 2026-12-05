@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from tribunal.api.auth import get_or_create_user
 from tribunal.api.deps import DB, current_user, get_ctx, require_member
 from tribunal.context import AppContext
-from tribunal.db.models import Paper, PaperTemplate, Subject, SubjectMember, User
+from tribunal.db.models import Document, Paper, PaperTemplate, Slot, Subject, SubjectMember, Topic, User
 from tribunal.errors import Forbidden
 
 router = APIRouter(prefix="/api")
@@ -78,4 +78,40 @@ def options(_: User = Depends(current_user), ctx: AppContext = Depends(get_ctx))
         "bloom_levels": [{"key": b.key, "label": b.label} for b in cfg.generation.bloom_levels],
         "difficulty_levels": [{"key": d.key, "label": d.label} for d in cfg.generation.difficulty_levels],
         "default_ocr_languages": cfg.ingestion.ocr.languages,
+    }
+
+
+@router.get("/dashboard")
+def dashboard(user: User = Depends(current_user), session: Session = DB) -> dict:
+    """Counts, the newest papers and per-subject numbers, for the subjects the user is a member of."""
+    rows = session.execute(
+        select(Subject, SubjectMember.role).join(SubjectMember, SubjectMember.subject_id == Subject.id)
+        .where(SubjectMember.user_id == user.id).order_by(Subject.created_at, Subject.id)).all()
+    ids = [s.id for s, _ in rows]
+
+    def per_subject(model, *where) -> dict[str, int]:
+        return dict(session.execute(select(model.subject_id, func.count()).where(model.subject_id.in_(ids), *where)
+                                    .group_by(model.subject_id)).all())
+
+    documents = per_subject(Document)
+    topics = per_subject(Topic, Topic.retired_at.is_(None), Topic.hidden_at.is_(None))  # as the Topics tab lists
+    papers = per_subject(Paper)
+    progress = {pid: (total, int(approved or 0)) for pid, total, approved in session.execute(
+        select(Slot.paper_id, func.count(), func.sum(case((Slot.status == "approved", 1), else_=0)))
+        .join(Paper, Paper.id == Slot.paper_id).where(Paper.subject_id.in_(ids)).group_by(Slot.paper_id))}
+    drafted = session.scalars(select(Paper.id).where(Paper.subject_id.in_(ids), Paper.status == "drafted")).all()
+    waiting = sum(1 for pid in drafted if progress.get(pid, (0, 0))[1] < progress.get(pid, (0, 0))[0])
+    recent = session.execute(
+        select(Paper, Subject.name).join(Subject, Subject.id == Paper.subject_id).where(Paper.subject_id.in_(ids))
+        .order_by(Paper.created_at.desc(), Paper.id.desc()).limit(5)).all()
+    return {
+        "user": {"email": user.email, "is_admin": user.is_admin},
+        "counts": {"subjects": len(ids), "documents": sum(documents.values()), "papers": sum(papers.values()),
+                   "awaiting_approval": waiting},
+        "recent_papers": [{"id": p.id, "title": p.title, "subject_id": p.subject_id, "subject_name": name,
+                           "status": p.status, "created_at": p.created_at,
+                           "questions": progress.get(p.id, (0, 0))[0], "approved": progress.get(p.id, (0, 0))[1]}
+                          for p, name in recent],
+        "subjects": [{"id": s.id, "name": s.name, "role": role, "documents": documents.get(s.id, 0),
+                      "topics": topics.get(s.id, 0), "papers": papers.get(s.id, 0)} for s, role in rows],
     }
