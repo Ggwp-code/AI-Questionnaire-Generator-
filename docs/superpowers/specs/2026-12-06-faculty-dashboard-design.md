@@ -1,6 +1,6 @@
 # Faculty dashboard and page restyle
 
-Status: draft for the instructor's approval (2026-12-06).
+Status: approved by the instructor on 2026-12-06.
 
 ## Why
 
