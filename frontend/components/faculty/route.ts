@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 export type Tab = 'library' | 'topics' | 'papers';
 export type Route =
-  | { view: 'subjects' }
+  | { view: 'dashboard' }
   | { view: 'subject'; sid: string; tab: Tab }
   | { view: 'paper'; pid: string };
 
@@ -21,13 +21,13 @@ export function parseHash(hash: string): Route {
   const key = id ? decode(id) : null;
   if (key && root === 'subjects' && TABS.includes(tab as Tab)) return { view: 'subject', sid: key, tab: tab as Tab };
   if (key && root === 'papers') return { view: 'paper', pid: key };
-  return { view: 'subjects' };
+  return { view: 'dashboard' }; // also the old #/subjects address
 }
 
 export function formatHash(r: Route): string {
   if (r.view === 'subject') return `#/subjects/${encodeURIComponent(r.sid)}/${r.tab}`;
   if (r.view === 'paper') return `#/papers/${encodeURIComponent(r.pid)}`;
-  return '#/subjects';
+  return '#/';
 }
 
 export function useRoute(): [Route, (r: Route) => void] {

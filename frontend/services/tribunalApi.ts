@@ -1,6 +1,6 @@
 import type {
   ApprovalResult, DocumentInfo, ExportDoc, Options, Paper, PaperInput, PaperSummary, Passage,
-  RevisionContent, Revision, Step, Subject, Template, TemplateSpec, Topic, UploadResult, User,
+  RevisionContent, Revision, Step, Subject, Template, TemplateSpec, Topic, UploadResult, User, Dashboard,
 } from './tribunalTypes';
 
 const DEV_USER_KEY = 'tribunal.devUser';
@@ -81,6 +81,7 @@ function send<T>(method: string, path: string, body?: unknown): Promise<T> {
 }
 
 export const me = () => json<User>('/me');
+export const getDashboard = () => json<Dashboard>('/dashboard');
 export const options = () => json<Options>('/options');
 
 export const listSubjects = () => json<Subject[]>('/subjects');

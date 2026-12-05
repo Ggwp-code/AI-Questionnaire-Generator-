@@ -67,6 +67,33 @@ export interface TemplateSpec {
 
 export interface Template { id: string; name: string; version: number; spec: TemplateSpec }
 
+export interface DashboardPaper {
+  id: string;
+  title: string;
+  subject_id: string;
+  subject_name: string;
+  status: string;
+  created_at: string;
+  questions: number;
+  approved: number;
+}
+
+export interface DashboardSubject {
+  id: string;
+  name: string;
+  role: string;
+  documents: number;
+  topics: number;
+  papers: number;
+}
+
+export interface Dashboard {
+  user: { email: string; is_admin: boolean };
+  counts: { subjects: number; documents: number; papers: number; awaiting_approval: number };
+  recent_papers: DashboardPaper[];
+  subjects: DashboardSubject[];
+}
+
 export interface PaperSummary {
   id: string;
   title: string;
