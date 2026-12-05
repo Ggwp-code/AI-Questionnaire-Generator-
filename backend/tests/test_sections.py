@@ -119,3 +119,11 @@ def test_propose_sections_falls_back_on_an_invalid_reply(model_ctx, caplog):
     with caplog.at_level(logging.WARNING, logger="tribunal.ingestion.sections"):
         assert propose_sections(ctx, snap, DECK_PAGES, 8) is None
     assert "outline model fallback" in caplog.text
+
+
+def test_propose_sections_falls_back_on_an_unexpected_error(model_ctx, caplog):
+    ctx, snap, fake = model_ctx
+    fake.error = RuntimeError("usage missing from the reply")
+    with caplog.at_level(logging.WARNING, logger="tribunal.ingestion.sections"):
+        assert propose_sections(ctx, snap, DECK_PAGES, 8) is None
+    assert "outline model fallback" in caplog.text and "usage missing" in caplog.text

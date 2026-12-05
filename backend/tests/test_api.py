@@ -645,3 +645,9 @@ def test_hidden_topic_does_not_break_existing_paper(client, ctx, paper):
     jobs(ctx)
     after = client.get(f"/api/papers/{paper}", headers=h(A)).json()["slots"]
     assert after[1]["revision"]["id"] != before.json()["slots"][1]["revision"]["id"]
+
+
+def test_topics_stay_in_page_order_after_a_partial_rebuild(deck):
+    c, ctx, fake, sid, did, _ = deck
+    _rebuild(ctx, did, fake, "m2", ("Intro", 1, 3), ("Gamma", 4, 6), ("Tail", 7, 8))
+    assert _visible(c, sid) == ["Intro", "Gamma", "Tail"]

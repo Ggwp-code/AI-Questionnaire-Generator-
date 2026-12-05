@@ -128,7 +128,10 @@ def list_topics(sid: str, include_hidden: bool = False, user: User = Depends(cur
     q = select(Topic).where(Topic.subject_id == sid, Topic.retired_at.is_(None))
     if not include_hidden:
         q = q.where(Topic.hidden_at.is_(None))
-    return [_topic_json(t) for t in session.scalars(q.order_by(Topic.created_at, Topic.page_start, Topic.id))]
+    # Documents in upload order, each in page order; topics added by faculty without pages come last.
+    q = q.outerjoin(Document, Topic.document_id == Document.id).order_by(
+        Topic.document_id.is_(None), Document.created_at, Topic.page_start, Topic.created_at, Topic.id)
+    return [_topic_json(t) for t in session.scalars(q)]
 
 
 @router.post("/subjects/{sid}/topics", status_code=201)

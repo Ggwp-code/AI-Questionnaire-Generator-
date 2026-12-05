@@ -70,6 +70,8 @@ class Document(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     extraction_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     embedder_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # The model was wanted for the outline but failed; Reprocess retries even at the same version.
+    outline_fallback: Mapped[bool] = mapped_column(default=False, server_default=false())
     created_at: Mapped[datetime] = _created()
     ready_at: Mapped[datetime | None] = _opt_time()
 

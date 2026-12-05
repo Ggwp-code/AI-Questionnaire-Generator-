@@ -419,3 +419,46 @@ def test_extraction_version_tracks_the_outliner(snapshot):
         return extraction_version(with_outliner(snapshot, use_model, model).config, ["eng"], "emb")
 
     assert len({version(True, "m1"), version(True, "m2"), version(False)}) == 3
+
+
+def test_rebuilt_topic_takes_the_new_source(model_ctx):
+    ctx, snap, fake = model_ctx
+    pages = list(DECK_PDF_PAGES)
+    for i, heading in ((0, "1 Alpha part"), (2, "2 Beta part"), (4, "3 Gamma part")):
+        pages[i] = f"{heading}\n{pages[i]}"
+    doc_id = _doc(ctx, digital_pdf(pages))
+    ingest_document(ctx, ctx.snapshot, doc_id)  # the fixture config has the model off
+    assert [t[1:] for t in _topics(ctx)] == [(1, 2, "heading"), (3, 4, "heading"), (5, 8, "heading")]
+    fake.reply = ('{"sections": [{"title": "Alpha", "first_page": 1, "last_page": 2}, '
+                  '{"title": "Beta", "first_page": 3, "last_page": 4}, '
+                  '{"title": "Gamma", "first_page": 5, "last_page": 8}]}')
+    ingest_document(ctx, snap, doc_id)
+    assert _topics(ctx) == [("Alpha", 1, 2, "model"), ("Beta", 3, 4, "model"), ("Gamma", 5, 8, "model")]
+
+
+def test_reprocess_retries_a_failed_model(model_ctx):
+    ctx, snap, fake = model_ctx
+    fake.error = ProviderError("provider is down", transient=False)
+    doc_id = _doc(ctx, digital_pdf(DECK_PDF_PAGES))
+    ingest_document(ctx, snap, doc_id)
+    with ctx.session_factory() as s:
+        assert s.get(Document, doc_id).outline_fallback is True
+    fake.error, fake.reply = None, THREE_SECTIONS
+    ingest_document(ctx, snap, doc_id)  # the same snapshot, so the same extraction version
+    assert [t[0] for t in _topics(ctx)] == ["Basics", "Protocols", "Synchronization"]
+    with ctx.session_factory() as s:
+        assert s.get(Document, doc_id).outline_fallback is False
+
+
+def test_failed_rebuild_keeps_model_sections(model_ctx):
+    ctx, snap, fake = model_ctx
+    fake.reply = THREE_SECTIONS
+    doc_id = _doc(ctx, digital_pdf(DECK_PDF_PAGES))
+    ingest_document(ctx, snap, doc_id)
+    fake.error = ProviderError("provider is down", transient=False)
+    ingest_document(ctx, with_outliner(ctx.snapshot, model="m2", content_hash="m2"), doc_id)
+    with ctx.session_factory() as s:
+        current = [(t.title, t.source) for t in s.scalars(
+            select(Topic).where(Topic.retired_at.is_(None)).order_by(Topic.page_start))]
+        assert current == [("Basics", "model"), ("Protocols", "model"), ("Synchronization", "model")]
+        assert s.get(Document, doc_id).outline_fallback is True

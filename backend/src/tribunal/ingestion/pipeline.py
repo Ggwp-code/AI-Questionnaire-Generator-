@@ -75,7 +75,7 @@ def ingest_document(ctx: AppContext, snapshot: ConfigSnapshot, document_id: str,
             doc = session.get(Document, document_id)
             doc.error = None
             doc.status = "ready" if doc.extraction_version else "processing"
-            if xv == doc.extraction_version:
+            if xv == doc.extraction_version and not doc.outline_fallback:
                 doc.embedder_id = ctx.embedder(snapshot).model_id  # the version includes it: backfills 0005
                 return
         _ingest(ctx, snapshot, document_id, storage_key, languages, subject_id, xv, owner)
@@ -122,8 +122,10 @@ def _ingest(ctx, snapshot, document_id, storage_key, languages, subject_id, xv, 
     vectors = embedder.embed([c.text for c in chunks]) if chunks else []
     toc = read_toc(data)
     proposed = None
-    if ing.outline.use_model and not (ing.outline.use_bookmarks and toc):
+    wants_model = ing.outline.use_model and not (ing.outline.use_bookmarks and toc)
+    if wants_model:
         proposed = propose_sections(ctx, snapshot, texts, len(infos))  # before the fenced write, like OCR
+    model_failed = wants_model and proposed is None
     outline = build_outline(toc, texts, ing.outline, len(infos), proposed)
 
     with owned_transaction(ctx.session_factory, owner) as session:
@@ -145,6 +147,8 @@ def _ingest(ctx, snapshot, document_id, storage_key, languages, subject_id, xv, 
                                .order_by(Topic.page_start, Topic.created_at)).all()
         faculty = [t for t in mine if t.source == "faculty"]
         existing = [t for t in mine if t.source != "faculty"]
+        if model_failed and any(t.source == "model" and t.retired_at is None for t in existing):
+            outline, existing = [], []  # a failed model call keeps the sections an earlier call proposed
         for e in outline:
             span = (e.page_start, e.page_end)
             if any(f.title.lower() == e.title.lower() or (f.page_start, f.page_end) == span for f in faculty):
@@ -154,6 +158,7 @@ def _ingest(ctx, snapshot, document_id, storage_key, languages, subject_id, xv, 
             if topic:
                 existing.remove(topic)
                 topic.title, topic.page_start, topic.page_end, topic.retired_at = e.title, *span, None
+                topic.source = e.source
             else:
                 session.add(Topic(subject_id=subject_id, document_id=document_id, title=e.title,
                                   page_start=e.page_start, page_end=e.page_end, source=e.source))
@@ -163,3 +168,4 @@ def _ingest(ctx, snapshot, document_id, storage_key, languages, subject_id, xv, 
         doc.page_count, doc.extraction_version = len(infos), xv
         doc.embedder_id = embedder.model_id
         doc.status, doc.ready_at, doc.error = "ready", utcnow(), None
+        doc.outline_fallback = model_failed

@@ -113,3 +113,6 @@ def propose_sections(ctx: AppContext, snapshot: ConfigSnapshot, pages: dict[int,
     except (ProviderError, SectionsInvalid) as exc:
         log.warning("outline model fallback: %s", exc)
         return None
+    except Exception as exc:  # any other failure on the model path must not fail the upload either
+        log.warning("outline model fallback: unexpected %s: %s", type(exc).__name__, exc, exc_info=True)
+        return None
