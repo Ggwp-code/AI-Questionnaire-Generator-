@@ -19,6 +19,7 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
   const [name, setName] = useState<string | null>(null);
   const [nameLoaded, setNameLoaded] = useState(false);
   const [counts, setCounts] = useState<DashboardSubject | null>(null);
+  const [countsLoaded, setCountsLoaded] = useState(false);
   const [changes, setChanges] = useState(0);
   const [added, setAdded] = useState<string | null>(null);
 
@@ -39,6 +40,7 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
     getDashboard().then((d) => {
       if (!live) return;
       setCounts(d.subjects.find((s) => s.id === sid) ?? null);
+      setCountsLoaded(true);
       setCountsError(null);
     }, (e) => live && setCountsError(e));
     return () => { live = false; };
@@ -68,7 +70,7 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
       <ErrorNotice error={nameError} />
       <header className="space-y-1">
         {!nameLoaded && !nameError && (
-          <Loading label="Loading subject"><Skeleton className="h-9 w-64" /><Skeleton className="mt-2 h-4 w-48" /></Loading>
+          <Loading label="Loading subject"><Skeleton className="h-9 w-64" /></Loading>
         )}
         {name && <h1 className="font-display text-3xl font-bold">{name}</h1>}
         {counts && (
@@ -77,6 +79,9 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
             <span>{plural(counts.topics, 'topic')}</span>
             <span>{plural(counts.papers, 'paper')}</span>
           </p>
+        )}
+        {!countsLoaded && !countsError && (
+          <Loading label="Loading subject counts"><Skeleton className="mt-2 h-4 w-48" /></Loading>
         )}
       </header>
       <ErrorNotice error={countsError} />

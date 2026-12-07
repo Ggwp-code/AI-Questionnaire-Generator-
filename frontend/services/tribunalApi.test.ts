@@ -79,4 +79,11 @@ describe('tribunal api client', () => {
     expect(err.code).toBe('bad_response');
     expect(err.message).toMatch(/not valid JSON/);
   });
+
+  it('signs the dev user out even when storage refuses', async () => {
+    const { clearDevUser } = await import('./tribunalApi');
+    const spy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('denied'); });
+    expect(() => clearDevUser()).not.toThrow();
+    spy.mockRestore();
+  });
 });

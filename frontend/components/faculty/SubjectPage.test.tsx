@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Dashboard } from '../../services/tribunalTypes';
@@ -104,5 +104,23 @@ describe('SubjectPage', () => {
     render(<SubjectPage sid="s1" tab="topics" />);
     await vi.waitFor(() => expect(listSubjects).toHaveBeenCalled());
     await vi.waitFor(() => expect(screen.queryByText('Loading subject')).toBeNull());
+  });
+
+  it('keeps a counts placeholder until the counts arrive', async () => {
+    let resolve: (d: Dashboard) => void = () => {};
+    vi.mocked(getDashboard).mockReturnValue(new Promise((r) => { resolve = r; }));
+    const { container } = render(<SubjectPage sid="s1" tab="topics" />);
+    await screen.findByRole('heading', { level: 1 });
+    expect(container.querySelectorAll('header .skeleton')).toHaveLength(1);
+    await act(async () => { resolve(dash(3)); });
+    expect(container.querySelectorAll('header .skeleton')).toHaveLength(0);
+    expect(screen.getByText('3 documents')).toBeTruthy();
+  });
+
+  it('drops the header placeholder when the subject list fails', async () => {
+    vi.mocked(listSubjects).mockRejectedValue(new ApiError(500, 'boom', 'Subjects failed', []));
+    render(<SubjectPage sid="s1" tab="topics" />);
+    expect(await screen.findByText('Subjects failed')).toBeTruthy();
+    expect(screen.queryByText('Loading subject')).toBeNull();
   });
 });

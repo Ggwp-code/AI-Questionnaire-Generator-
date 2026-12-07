@@ -40,19 +40,20 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-paper font-sans text-ink">
       <header className="border-b border-warm-border bg-surface/70">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-6 py-4">
           <nav className="flex items-center gap-6" aria-label="Main">
             <a href="#/" className="font-display text-lg font-bold text-accent">Tribunal</a>
             <a href="#/" className="text-sm hover:text-accent">Dashboard</a>
           </nav>
-          <div className="flex items-center gap-3 text-sm">
-            <span>{user?.email}</span>
+          <div className="flex min-w-0 items-center gap-3 text-sm">
+            {/* a long address shrinks instead of pushing Sign out off a phone screen */}
+            <span className="min-w-0 truncate">{user?.email}</span>
             {user?.is_admin && (
               <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-medium text-accent-hover">Admin</span>
             )}
             {signedIn && (
               <button type="button" onClick={signOut}
-                className="inline-flex items-center gap-1 rounded-full border border-warm-border px-3 py-1 text-sm hover:bg-warm-100">
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-warm-border px-3 py-1 text-sm hover:bg-warm-100">
                 <LogOut aria-hidden="true" className="h-4 w-4" />Sign out
               </button>
             )}

@@ -23,12 +23,11 @@ export default function PapersPage({ sid }: { sid: string }) {
   return (
     <section className="space-y-4">
       <ErrorNotice error={error} />
-      {!loaded && !error && <RowsPlaceholder label="Loading papers" />}
       <table className="w-full text-left text-sm text-ink">
         <thead><tr><th className="py-2">Paper</th><th>Status</th><th>Created</th><th>Template</th></tr></thead>
         <tbody>
           {papers.map((p) => (
-            <tr key={p.id} className="border-t border-warm-border">
+            <tr key={p.id} className="border-t border-warm-border transition-colors hover:bg-warm-50">
               <td className="py-2"><a href={formatHash({ view: 'paper', pid: p.id })} className="text-accent hover:underline">{p.title}</a></td>
               <td><StatusBadge status={p.status} /></td>
               <td>{new Date(p.created_at).toLocaleString()}</td>
@@ -37,6 +36,7 @@ export default function PapersPage({ sid }: { sid: string }) {
           ))}
         </tbody>
       </table>
+      {!loaded && !error && <RowsPlaceholder label="Loading papers" />}
       {loaded && papers.length === 0 && <p className="text-ink/60">No papers yet. Build one to start.</p>}
       {building ? (
         <PaperBuilder sid={sid} onCreated={(pid) => { window.location.hash = formatHash({ view: 'paper', pid }); }} />

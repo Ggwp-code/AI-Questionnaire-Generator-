@@ -216,4 +216,18 @@ describe('LibraryPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
     expect(((await screen.findByRole('button', { name: 'Uploading...' })) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('shows its placeholder rows below the column headings', () => {
+    vi.mocked(listDocuments).mockReturnValue(new Promise(() => {}));
+    render(<LibraryPage sid="s1" />, { wrapper: ViewerProvider });
+    const table = screen.getByRole('table');
+    const status = screen.getByText('Loading documents');
+    expect(table.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('tints a document row on hover', async () => {
+    vi.mocked(listDocuments).mockResolvedValue([doc({})]);
+    render(<LibraryPage sid="s1" />, { wrapper: ViewerProvider });
+    expect((await screen.findByText('book.pdf')).closest('tr')!.className).toMatch(/hover:bg-warm-50/);
+  });
 });

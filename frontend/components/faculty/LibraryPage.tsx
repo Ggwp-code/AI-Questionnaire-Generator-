@@ -94,7 +94,6 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
       </form>
       <ErrorNotice error={actionError} />
       <ErrorNotice error={listError} />
-      {!loaded && !listError && <RowsPlaceholder label="Loading documents" />}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm text-ink">
           <thead>
@@ -106,7 +105,7 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
           <tbody>
             {docs.map((d) => (
               <Fragment key={d.id}>
-              <tr className="border-b border-warm-border align-top">
+              <tr className="border-b border-warm-border align-top transition-colors hover:bg-warm-50">
                 <td className="py-2 pr-4">{d.filename}</td>
                 <td className="pr-4"><StatusBadge status={d.status} /></td>
                 <td className="pr-4">{d.page_count ?? ''}</td>
@@ -128,6 +127,7 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
             ))}
           </tbody>
         </table>
+        {!loaded && !listError && <RowsPlaceholder label="Loading documents" />}
         {loaded && !listError && docs.length === 0 && (
           <p className="py-4 text-ink/60">No documents yet. Upload a PDF to start.</p>
         )}

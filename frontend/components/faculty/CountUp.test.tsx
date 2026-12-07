@@ -30,4 +30,15 @@ describe('CountUp', () => {
     rerender(<CountUp value={50} />);
     expect(screen.getByText('50')).toBeTruthy();
   });
+
+  it('never shows a number below 0 when a frame is stamped before the count began', () => {
+    motion(false);
+    vi.useRealTimers();
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    render(<CountUp value={200} />);
+    act(() => { frames.shift()!(performance.now() - 10); });
+    expect(Number(screen.getByText(/-?\d+/).textContent)).toBeGreaterThanOrEqual(0);
+  });
 });

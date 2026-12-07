@@ -60,7 +60,6 @@ export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?
   return (
     <section className="space-y-4">
       <ErrorNotice error={error} />
-      {!loaded && !error && <RowsPlaceholder label="Loading topics" />}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm text-ink">
           <thead>
@@ -69,7 +68,7 @@ export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?
           <tbody>
             {visible.map((t) => (
               <Fragment key={t.id}>
-              <tr className="border-t border-warm-border align-top">
+              <tr className="border-t border-warm-border align-top transition-colors hover:bg-warm-50">
                 <td className="py-2">
                   {editing?.id === t.id ? (
                     <label>
@@ -107,6 +106,7 @@ export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?
             ))}
           </tbody>
         </table>
+        {!loaded && !error && <RowsPlaceholder label="Loading topics" />}
         {loaded && topics.length === 0 && <p className="py-4 text-ink/60">No topics yet. Upload a PDF or add one below.</p>}
       </div>
       {hidden.length > 0 && (

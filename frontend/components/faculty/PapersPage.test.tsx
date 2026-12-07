@@ -72,4 +72,18 @@ describe('PapersPage', () => {
     expect(await screen.findByText('Papers failed')).toBeTruthy();
     expect(screen.queryByText('Loading papers')).toBeNull();
   });
+
+  it('shows its placeholder rows below the column headings', () => {
+    vi.mocked(listPapers).mockReturnValue(new Promise(() => {}));
+    render(<PapersPage sid="s1" />);
+    const table = screen.getByRole('table');
+    const status = screen.getByText('Loading papers');
+    expect(table.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('tints a paper row on hover', async () => {
+    vi.mocked(listPapers).mockResolvedValue([{ id: 'p1', title: 'Mid', status: 'drafted', created_at: '2026-01-01T00:00:00Z', template: { name: 't', version: 1 } }]);
+    render(<PapersPage sid="s1" />);
+    expect((await screen.findByText('Mid')).closest('tr')!.className).toMatch(/hover:bg-warm-50/);
+  });
 });

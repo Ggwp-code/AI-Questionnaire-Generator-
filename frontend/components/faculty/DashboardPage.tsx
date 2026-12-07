@@ -86,7 +86,7 @@ export default function DashboardPage() {
               )}
               <ul className="divide-y divide-warm-border">
                 {data.recent_papers.map((p, i) => (
-                  <li key={p.id} className="motion-safe:animate-rise" style={{ animationDelay: `${i * 40}ms` }}>
+                  <li key={p.id} className="motion-safe:animate-rise" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
                     <a href={formatHash({ view: 'paper', pid: p.id })}
                       className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-3 transition hover:bg-warm-50 hover:text-accent">
                       <span className="font-medium">{p.title}</span>
@@ -106,7 +106,7 @@ export default function DashboardPage() {
               {data.subjects.length === 0 && <p className="text-sm text-ink/60">No subjects yet. Create one to start.</p>}
               <ul className="space-y-2">
                 {data.subjects.map((s, i) => (
-                  <li key={s.id} className="motion-safe:animate-rise" style={{ animationDelay: `${i * 40}ms` }}>
+                  <li key={s.id} className="motion-safe:animate-rise" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
                     <a href={formatHash({ view: 'subject', sid: s.id, tab: 'library' })}
                       className="block rounded-xl border border-warm-border px-4 py-3 transition hover:border-accent hover:shadow-md motion-safe:hover:-translate-y-0.5">
                       <span className="flex items-center justify-between">

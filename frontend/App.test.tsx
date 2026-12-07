@@ -106,4 +106,13 @@ describe('App', () => {
     await act(async () => { window.location.hash = '#/subjects/s1/library'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
     expect(screen.queryByText('Loading dashboard')).toBeNull();
   });
+
+  it('keeps Sign out reachable on a narrow screen', async () => {
+    vi.stubEnv('VITE_AUTH_MODE', 'prod');
+    render(<App />);
+    const out = await screen.findByRole('button', { name: 'Sign out' });
+    expect(out.className).toMatch(/shrink-0/);
+    expect(screen.getByText('me@x.y').className).toMatch(/truncate/);
+    expect(out.closest('header')!.firstElementChild!.className).toMatch(/flex-wrap/);
+  });
 });

@@ -122,4 +122,12 @@ describe('DashboardPage', () => {
     for (const li of [paperRow, ...cards]) expect(li.className).toMatch(/motion-safe:animate-rise/);
     expect(cards.map((li) => li.style.animationDelay)).toEqual(['0ms', '40ms']);
   });
+
+  it('caps the stagger so long lists appear quickly', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({ id: `s${i}`, name: `Subject ${i}`, role: 'owner', documents: 1, topics: 0, papers: 0 }));
+    vi.mocked(getDashboard).mockResolvedValue(dash({ subjects: many }));
+    render(<DashboardPage />);
+    const last = (await screen.findByRole('link', { name: /Subject 24/ })).closest('li')!;
+    expect(last.style.animationDelay).toBe('320ms');
+  });
 });

@@ -96,4 +96,12 @@ describe('StageHistory', () => {
     expect(screen.getByText('Loading stage history')).toBeTruthy();
     expect(container.querySelectorAll('.skeleton')).toHaveLength(3);
   });
+
+  it('drops the line placeholders when the history fails', async () => {
+    vi.mocked(listSlotSteps).mockRejectedValue(new ApiError(500, 'boom', 'History failed', []));
+    render(<StageHistory pid="p1" n={1} />);
+    await open();
+    expect(await screen.findByText('History failed')).toBeTruthy();
+    expect(screen.queryByText('Loading stage history')).toBeNull();
+  });
 });

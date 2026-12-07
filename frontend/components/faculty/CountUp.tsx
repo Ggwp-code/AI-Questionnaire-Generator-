@@ -18,7 +18,7 @@ export default function CountUp({ value, durationMs = 600 }: { value: number; du
     let frame = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / durationMs);
+      const t = Math.max(0, Math.min(1, (now - start) / durationMs)); // a frame may be stamped before start
       setShown(Math.round(value * (1 - (1 - t) ** 3))); // ease-out
       if (t < 1) frame = requestAnimationFrame(tick);
     };

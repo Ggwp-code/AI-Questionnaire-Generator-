@@ -198,4 +198,18 @@ describe('TopicsPage', () => {
     expect(await screen.findByText('Topics failed')).toBeTruthy();
     expect(screen.queryByText('Loading topics')).toBeNull();
   });
+
+  it('shows its placeholder rows below the column headings', () => {
+    vi.mocked(listTopics).mockReturnValue(new Promise(() => {}));
+    render(<TopicsPage sid="s1" />, { wrapper: ViewerProvider });
+    const table = screen.getByRole('table');
+    const status = screen.getByText('Loading topics');
+    expect(table.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('tints a topic row on hover', async () => {
+    vi.mocked(listTopics).mockResolvedValue([topic({})]);
+    render(<TopicsPage sid="s1" />, { wrapper: ViewerProvider });
+    expect((await screen.findByText('Alpha')).closest('tr')!.className).toMatch(/hover:bg-warm-50/);
+  });
 });

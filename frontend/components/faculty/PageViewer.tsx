@@ -183,17 +183,20 @@ function PageBody({ tall }: { tall?: boolean }) {
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <ErrorNotice error={v.docError} />
       <ErrorNotice error={v.pageError} />
-      <div className="relative min-h-0 flex-1 overflow-auto">
+      <div className="min-h-0 flex-1 overflow-auto">
         {v.shown ? (
-          <img src={v.shown.url} alt={`Page ${v.shown.page} of ${name}`}
-            className={`mx-auto w-auto rounded-lg border border-warm-border bg-white transition-opacity ${tall ? 'max-h-full' : 'max-h-[70vh]'} ${loadingNext ? 'opacity-50' : ''}`} />
+          // the wrapper shrinks to the image, so the badge sits on the page's own corner
+          <div className={`relative mx-auto w-fit ${tall ? 'h-full' : ''}`}>
+            <img src={v.shown.url} alt={`Page ${v.shown.page} of ${name}`}
+              className={`w-auto rounded-lg border border-warm-border bg-white transition-opacity ${tall ? 'max-h-full' : 'max-h-[70vh]'} ${loadingNext ? 'opacity-50' : ''}`} />
+            {loadingNext && (
+              <div role="status" className="absolute right-3 top-3 inline-flex items-center gap-2 rounded-full bg-surface/90 px-3 py-1 text-sm shadow">
+                <Spinner />Loading page {s.page}
+              </div>
+            )}
+          </div>
         ) : !v.pageError && (
           <Loading label={`Loading page ${s.page}`}><Skeleton className="mx-auto aspect-[3/4] w-full max-w-md rounded-lg" /></Loading>
-        )}
-        {loadingNext && (
-          <div role="status" className="absolute right-3 top-3 inline-flex items-center gap-2 rounded-full bg-surface/90 px-3 py-1 text-sm shadow">
-            <Spinner />Loading page {s.page}
-          </div>
         )}
       </div>
       <div className="flex items-center justify-between">

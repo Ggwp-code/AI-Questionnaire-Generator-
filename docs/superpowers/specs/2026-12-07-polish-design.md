@@ -13,8 +13,8 @@ the Upload button only greys out.
 ## Goals
 
 - **Sign out.** A "Sign out" button in the top bar next to the email (icon and text). In production it goes to
-  `/cdn-cgi/access/logout`, Cloudflare Access's documented logout address for an application, which ends the
-  session for this site; the next visit asks to sign in again (the Google account in the browser stays signed
+  `/cdn-cgi/access/logout`, Cloudflare Access's documented logout address, which revokes the Access session
+  (across all Access applications, per Cloudflare's session-management docs; this account has one); the next visit asks to sign in again (the Google account in the browser stays signed
   in, so signing back in is one click). In a dev build it clears the stored dev user and shows the dev sign-in.
   No backend change.
 - **Loading states, one treatment everywhere.**

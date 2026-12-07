@@ -273,4 +273,40 @@ describe('PageViewer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Minimize' }));
     expect(screen.getByText('notes.pdf, page 7').parentElement!.className).toMatch(/motion-safe:animate-pop/);
   });
+
+  it('puts the loading badge on the page image itself', async () => {
+    let release: (b: Blob) => void = () => {};
+    vi.mocked(fetchPageImage).mockImplementation((did, n) =>
+      n === 8 ? new Promise<Blob>((r) => { release = r; }) : Promise.resolve(blob(did, n)));
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Open 7' }));
+    await vi.waitFor(() => expect(image().getAttribute('src')).toBe('blob:d1-7'));
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const wrapper = image().parentElement!;
+    expect(wrapper.className).toMatch(/w-fit/); // shrinks to the image, so the corner is the image's corner
+    expect(wrapper.contains(screen.getByText('Loading page 8'))).toBe(true);
+    await act(async () => { release(blob('d1', 8)); });
+  });
+
+  it('drops the overlay and keeps the image when the next page fails', async () => {
+    vi.mocked(fetchPageImage).mockImplementation(async (did, n) => {
+      if (n === 8) throw new ApiError(500, 'boom', 'Page 8 failed', []);
+      return blob(did, n);
+    });
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Open 7' }));
+    await vi.waitFor(() => expect(image().getAttribute('src')).toBe('blob:d1-7'));
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Page 8 failed')).toBeTruthy();
+    expect(screen.queryByText('Loading page 8')).toBeNull();
+    expect(image().getAttribute('src')).toBe('blob:d1-7');
+  });
+
+  it('drops the first-page placeholder when that page fails', async () => {
+    vi.mocked(fetchPageImage).mockRejectedValue(new ApiError(500, 'boom', 'Page 7 failed', []));
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Open 7' }));
+    expect(await screen.findByText('Page 7 failed')).toBeTruthy();
+    expect(screen.queryByText('Loading page 7')).toBeNull();
+  });
 });
