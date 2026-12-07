@@ -1,6 +1,6 @@
 # Sign out, loading states and animations
 
-Status: draft for the instructor's approval (2026-12-07).
+Status: approved by the instructor on 2026-12-07.
 
 ## Why
 
