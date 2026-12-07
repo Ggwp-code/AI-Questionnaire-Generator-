@@ -12,9 +12,9 @@ roles:
     model: "${TRIBUNAL_REVIEWER_MODEL:?model id for the reviewer role}"
     prompt: reviewer
     max_output_tokens: 1000
-  codegen:
+  codegen:  # writing the checking program is a reasoning task, so it uses the reasoner's model
     provider: openai
-    model: "${TRIBUNAL_REVIEWER_MODEL:?model id for the reviewer role}"
+    model: "${TRIBUNAL_REASONER_MODEL:?model id for the reasoner role}"
     prompt: codegen
     max_output_tokens: 3000
   reasoner:
