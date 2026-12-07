@@ -59,4 +59,17 @@ describe('PapersPage', () => {
     render(<PapersPage sid="s1" />);
     expect(await screen.findByText('No papers yet. Build one to start.')).toBeTruthy();
   });
+
+  it('shows placeholder rows while loading and removes them on an error', async () => {
+    vi.mocked(listPapers).mockReturnValue(new Promise(() => {}));
+    const { container } = render(<PapersPage sid="s1" />);
+    expect(screen.getByText('Loading papers')).toBeTruthy();
+    expect(container.querySelectorAll('.skeleton')).toHaveLength(3);
+    expect(screen.queryByText(/No papers yet/)).toBeNull();
+    cleanup();
+    vi.mocked(listPapers).mockRejectedValue(new ApiError(500, 'boom', 'Papers failed', []));
+    render(<PapersPage sid="s1" />);
+    expect(await screen.findByText('Papers failed')).toBeTruthy();
+    expect(screen.queryByText('Loading papers')).toBeNull();
+  });
 });

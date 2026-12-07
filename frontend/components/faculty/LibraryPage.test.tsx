@@ -195,4 +195,25 @@ describe('LibraryPage', () => {
     expect(await screen.findByText('List failed')).toBeTruthy();
     expect(screen.queryByText(/No documents yet/)).toBeNull();
   });
+
+  it('shows placeholder rows while loading and removes them on an error', async () => {
+    vi.mocked(listDocuments).mockReturnValue(new Promise(() => {}));
+    const { container } = render(<LibraryPage sid="s1" />, { wrapper: ViewerProvider });
+    expect(screen.getByText('Loading documents')).toBeTruthy();
+    expect(container.querySelectorAll('.skeleton')).toHaveLength(3);
+    cleanup();
+    vi.mocked(listDocuments).mockRejectedValue(new ApiError(500, 'boom', 'List failed', []));
+    render(<LibraryPage sid="s1" />, { wrapper: ViewerProvider });
+    expect(await screen.findByText('List failed')).toBeTruthy();
+    expect(screen.queryByText('Loading documents')).toBeNull();
+  });
+
+  it('says Uploading while the upload is in progress', async () => {
+    vi.mocked(listDocuments).mockResolvedValue([]);
+    vi.mocked(uploadDocument).mockReturnValue(new Promise(() => {}));
+    render(<LibraryPage sid="s1" />, { wrapper: ViewerProvider });
+    await userEvent.upload(await screen.findByLabelText('PDF file'), new File(['x'], 'n.pdf', { type: 'application/pdf' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    expect(((await screen.findByRole('button', { name: 'Uploading...' })) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

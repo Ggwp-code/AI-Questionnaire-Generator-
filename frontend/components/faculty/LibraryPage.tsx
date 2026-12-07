@@ -4,6 +4,7 @@ import type { ApiError } from '../../services/tribunalApi';
 import type { DocumentInfo } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
 import StatusBadge from './StatusBadge';
+import { RowsPlaceholder, Spinner } from './Skeleton';
 import { InlineViewer, useViewer } from './PageViewer';
 import { seconds } from './seconds';
 import { usePolling } from './usePolling';
@@ -87,10 +88,13 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
           <input value={languages} placeholder={placeholder} onChange={(e) => setLanguages(e.target.value)}
             className="mt-1 block rounded-lg border border-warm-border px-3 py-2" />
         </label>
-        <button type="submit" disabled={!file || uploading} className={button}>Upload</button>
+        <button type="submit" disabled={!file || uploading} className={`${button} inline-flex items-center gap-1`}>
+          {uploading ? <><Spinner />Uploading...</> : 'Upload'}
+        </button>
       </form>
       <ErrorNotice error={actionError} />
       <ErrorNotice error={listError} />
+      {!loaded && !listError && <RowsPlaceholder label="Loading documents" />}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm text-ink">
           <thead>

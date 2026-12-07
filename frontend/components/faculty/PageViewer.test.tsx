@@ -239,4 +239,28 @@ describe('PageViewer', () => {
     expect(clampToViewport({ x: -50, y: -10 }, { width: 400, height: 300 }, { width: 1000, height: 800 })).toEqual({ x: 0, y: 0 });
     expect(clampToViewport({ x: 300, y: 100 }, { width: 1200, height: 900 }, { width: 1000, height: 800 })).toEqual({ x: 0, y: 0 });
   });
+
+  it('keeps the current page and overlays the next one loading', async () => {
+    let release: (b: Blob) => void = () => {};
+    vi.mocked(fetchPageImage).mockImplementation((did, n) =>
+      n === 8 ? new Promise<Blob>((r) => { release = r; }) : Promise.resolve(blob(did, n)));
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Open 7' }));
+    await vi.waitFor(() => expect(image().getAttribute('src')).toBe('blob:d1-7'));
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const overlay = screen.getByText('Loading page 8');
+    expect(image().getAttribute('src')).toBe('blob:d1-7');
+    expect(image().parentElement!.contains(overlay)).toBe(true); // over the image, not below it
+    await act(async () => { release(blob('d1', 8)); });
+    await vi.waitFor(() => expect(screen.queryByText('Loading page 8')).toBeNull());
+  });
+
+  it('shows a page-shaped placeholder before the first page arrives', async () => {
+    vi.mocked(fetchPageImage).mockReturnValue(new Promise(() => {}));
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Open 7' }));
+    expect(await screen.findByText('Loading page 7')).toBeTruthy();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getByTestId('here').querySelector('.skeleton')).toBeTruthy();
+  });
 });

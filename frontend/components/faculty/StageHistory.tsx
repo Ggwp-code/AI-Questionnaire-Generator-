@@ -3,6 +3,7 @@ import { listSlotSteps } from '../../services/tribunalApi';
 import type { ApiError } from '../../services/tribunalApi';
 import type { Step } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
+import { Loading, Skeleton } from './Skeleton';
 
 const NAMES: Record<string, string> = {
   reader: 'Reader', writer: 'Writer', structure: 'Structure check', codegen: 'Code gen',
@@ -41,7 +42,11 @@ export default function StageHistory({ pid, n }: { pid: string; n: number }) {
       {open && (
         <div className="mt-2">
           <ErrorNotice error={error} />
-          {!steps && !error && <p role="status">Loading</p>}
+          {!steps && !error && (
+            <Loading label="Loading stage history">
+              <div className="space-y-2"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/2" /></div>
+            </Loading>
+          )}
           {steps && steps.length === 0 && <p>No stages recorded yet.</p>}
           {steps && steps.length > 0 && (
             <ol className="space-y-1">

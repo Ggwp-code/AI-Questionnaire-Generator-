@@ -19,3 +19,14 @@ export function Loading({ label, children }: { label: string; children: ReactNod
 export function Spinner({ className = 'h-4 w-4' }: { className?: string }) {
   return <Loader2 aria-hidden="true" className={`${className} motion-safe:animate-spin`} />;
 }
+
+/** Placeholder table rows for a list that is loading. */
+export function RowsPlaceholder({ label, rows = 3 }: { label: string; rows?: number }) {
+  return (
+    <Loading label={label}>
+      <div className="space-y-2 py-2">
+        {Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-9 w-full" />)}
+      </div>
+    </Loading>
+  );
+}

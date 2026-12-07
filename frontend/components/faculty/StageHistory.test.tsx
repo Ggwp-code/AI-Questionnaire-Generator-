@@ -88,4 +88,12 @@ describe('StageHistory', () => {
     await open();
     await vi.waitFor(() => expect(listSlotSteps).toHaveBeenCalledTimes(2));
   });
+
+  it('shows line placeholders while the history loads', async () => {
+    vi.mocked(listSlotSteps).mockReturnValue(new Promise(() => {}));
+    const { container } = render(<StageHistory pid="p1" n={1} />);
+    await open();
+    expect(screen.getByText('Loading stage history')).toBeTruthy();
+    expect(container.querySelectorAll('.skeleton')).toHaveLength(3);
+  });
 });

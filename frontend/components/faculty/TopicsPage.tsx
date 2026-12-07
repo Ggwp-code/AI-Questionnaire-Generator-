@@ -3,6 +3,7 @@ import { createTopic, listTopics, renameTopic, setTopicHidden } from '../../serv
 import type { ApiError } from '../../services/tribunalApi';
 import type { Topic } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
+import { RowsPlaceholder } from './Skeleton';
 import { InlineViewer, useViewer } from './PageViewer';
 
 const SOURCE: Record<string, string> = {
@@ -59,6 +60,7 @@ export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?
   return (
     <section className="space-y-4">
       <ErrorNotice error={error} />
+      {!loaded && !error && <RowsPlaceholder label="Loading topics" />}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm text-ink">
           <thead>

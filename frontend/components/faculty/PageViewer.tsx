@@ -5,6 +5,7 @@ import { fetchPageImage, getDocument } from '../../services/tribunalApi';
 import type { ApiError } from '../../services/tribunalApi';
 import type { DocumentInfo } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
+import { Loading, Skeleton, Spinner } from './Skeleton';
 
 type Mode = 'inline' | 'floating' | 'minimized';
 export interface ViewerState { documentId: string; page: number; owner: string; mode: Mode }
@@ -172,6 +173,7 @@ function usePaging() {
 
 function PageBody({ tall }: { tall?: boolean }) {
   const { v, s, count, canPrev, canNext, name } = usePaging();
+  const loadingNext = !!v.shown && v.shown.page !== s.page && !v.pageError;
   // Moving onto the first or last page disables the button just pressed; keep focus in the viewer instead.
   const step = (e: MouseEvent<HTMLButtonElement>, to: number) => {
     if (to === 1 || to === count) (e.currentTarget.closest('section[aria-label], [role="dialog"]') as HTMLElement | null)?.focus();
@@ -181,13 +183,19 @@ function PageBody({ tall }: { tall?: boolean }) {
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <ErrorNotice error={v.docError} />
       <ErrorNotice error={v.pageError} />
-      <div className="min-h-0 flex-1 overflow-auto">
-        {v.shown && (
+      <div className="relative min-h-0 flex-1 overflow-auto">
+        {v.shown ? (
           <img src={v.shown.url} alt={`Page ${v.shown.page} of ${name}`}
-            className={`mx-auto w-auto rounded-lg border border-warm-border bg-white ${tall ? 'max-h-full' : 'max-h-[70vh]'}`} />
+            className={`mx-auto w-auto rounded-lg border border-warm-border bg-white transition-opacity ${tall ? 'max-h-full' : 'max-h-[70vh]'} ${loadingNext ? 'opacity-50' : ''}`} />
+        ) : !v.pageError && (
+          <Loading label={`Loading page ${s.page}`}><Skeleton className="mx-auto aspect-[3/4] w-full max-w-md rounded-lg" /></Loading>
+        )}
+        {loadingNext && (
+          <div role="status" className="absolute right-3 top-3 inline-flex items-center gap-2 rounded-full bg-surface/90 px-3 py-1 text-sm shadow">
+            <Spinner />Loading page {s.page}
+          </div>
         )}
       </div>
-      {v.shown?.page !== s.page && !v.pageError && <p role="status" className="text-sm text-ink/60">Loading page {s.page}</p>}
       <div className="flex items-center justify-between">
         <button type="button" className={button} disabled={!canPrev} onClick={(e) => step(e, s.page - 1)}>
           <ChevronLeft aria-hidden="true" className={icon} />Prev

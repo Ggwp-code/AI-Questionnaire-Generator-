@@ -6,6 +6,7 @@ import ErrorNotice from './ErrorNotice';
 import { openPdf } from './openPdf';
 import { formatHash } from './route';
 import StatusBadge from './StatusBadge';
+import { Loading, Skeleton } from './Skeleton';
 import { seconds } from './seconds';
 import SlotCard from './SlotCard';
 import { usePolling } from './usePolling';
@@ -53,6 +54,11 @@ export default function PaperPage({ pid }: { pid: string }) {
     <section className="space-y-4">
       <ErrorNotice error={error} />
       <ErrorNotice error={optionsError} />
+      {!paper && !error && (
+        <Loading label="Loading paper">
+          <div className="space-y-4"><Skeleton className="h-9 w-72" /><Skeleton className="h-40 w-full" /><Skeleton className="h-40 w-full" /></div>
+        </Loading>
+      )}
       {paper && (
         <>
           {paper.subject_id && (

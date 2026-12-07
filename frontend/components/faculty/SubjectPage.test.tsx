@@ -87,4 +87,15 @@ describe('SubjectPage', () => {
     expect(await screen.findByText('Not the owner')).toBeTruthy();
     expect(screen.getByText('owners only')).toBeTruthy();
   });
+
+  it('shows a header placeholder until the subject loads', async () => {
+    let resolve: (v: { id: string; name: string; role: string }[]) => void = () => {};
+    vi.mocked(listSubjects).mockReturnValue(new Promise((r) => { resolve = r; }));
+    const { container } = render(<SubjectPage sid="s1" tab="topics" />);
+    expect(screen.getByText('Loading subject')).toBeTruthy();
+    expect(container.querySelectorAll('header .skeleton')).toHaveLength(2);
+    resolve([{ id: 's1', name: 'Physics 101', role: 'owner' }]);
+    expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('Physics 101');
+    expect(screen.queryByText('Loading subject')).toBeNull();
+  });
 });

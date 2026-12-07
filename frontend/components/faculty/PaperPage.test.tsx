@@ -396,4 +396,16 @@ describe('PaperPage', () => {
     await screen.findByText('Page 7 of 12');
     expect(screen.getAllByRole('region', { name: 'f.pdf, page 7 of 12' })).toHaveLength(1);
   });
+
+  it('shows a paper placeholder while loading and removes it on an error', async () => {
+    vi.mocked(getPaper).mockReturnValue(new Promise(() => {}));
+    const { container } = render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
+    expect(screen.getByText('Loading paper')).toBeTruthy();
+    expect(container.querySelectorAll('.skeleton').length).toBeGreaterThanOrEqual(3);
+    cleanup();
+    vi.mocked(getPaper).mockRejectedValue(new ApiError(500, 'boom', 'Paper failed', []));
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
+    expect(await screen.findByText('Paper failed')).toBeTruthy();
+    expect(screen.queryByText('Loading paper')).toBeNull();
+  });
 });

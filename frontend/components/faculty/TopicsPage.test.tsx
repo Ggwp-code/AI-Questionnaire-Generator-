@@ -186,4 +186,16 @@ describe('TopicsPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Open page' }));
     expect(await screen.findByRole('region', { name: 'f.pdf, page 3 of 12' })).toBeTruthy();
   });
+
+  it('shows placeholder rows while loading and removes them on an error', async () => {
+    vi.mocked(listTopics).mockReturnValue(new Promise(() => {}));
+    const { container } = render(<TopicsPage sid="s1" />, { wrapper: ViewerProvider });
+    expect(screen.getByText('Loading topics')).toBeTruthy();
+    expect(container.querySelectorAll('.skeleton')).toHaveLength(3);
+    cleanup();
+    vi.mocked(listTopics).mockRejectedValue(new ApiError(500, 'boom', 'Topics failed', []));
+    render(<TopicsPage sid="s1" />, { wrapper: ViewerProvider });
+    expect(await screen.findByText('Topics failed')).toBeTruthy();
+    expect(screen.queryByText('Loading topics')).toBeNull();
+  });
 });

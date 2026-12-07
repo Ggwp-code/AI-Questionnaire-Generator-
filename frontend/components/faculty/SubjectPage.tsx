@@ -7,6 +7,7 @@ import PapersPage from './PapersPage';
 import LibraryPage from './LibraryPage';
 import TopicsPage from './TopicsPage';
 import { plural } from './plural';
+import { Loading, Skeleton } from './Skeleton';
 
 const TABS: [Tab, string][] = [['library', 'Library'], ['topics', 'Topics'], ['papers', 'Papers']];
 
@@ -60,6 +61,9 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
       </nav>
       <ErrorNotice error={nameError} />
       <header className="space-y-1">
+        {name === null && !nameError && (
+          <Loading label="Loading subject"><Skeleton className="h-9 w-64" /><Skeleton className="mt-2 h-4 w-48" /></Loading>
+        )}
         {name && <h1 className="font-display text-3xl font-bold">{name}</h1>}
         {counts && (
           <p className="flex flex-wrap gap-x-4 text-sm text-ink/70">

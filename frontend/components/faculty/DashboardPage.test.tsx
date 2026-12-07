@@ -89,4 +89,28 @@ describe('DashboardPage', () => {
     render(<DashboardPage />);
     expect(screen.getByRole('status').textContent).toBe('Loading dashboard');
   });
+
+  it('shows shaped placeholders while loading and removes them on an error', async () => {
+    vi.mocked(getDashboard).mockReturnValue(new Promise(() => {}));
+    const { container } = render(<DashboardPage />);
+    expect(screen.getByText('Loading dashboard').closest('[role="status"]')).toBeTruthy();
+    expect(container.querySelectorAll('.skeleton').length).toBeGreaterThanOrEqual(9);
+    cleanup();
+    vi.mocked(getDashboard).mockRejectedValue(new ApiError(500, 'boom', 'Dashboard failed', []));
+    render(<DashboardPage />);
+    expect(await screen.findByText('Dashboard failed')).toBeTruthy();
+    expect(screen.queryByText('Loading dashboard')).toBeNull();
+  });
+
+  it('creates a subject only once while saving', async () => {
+    vi.mocked(getDashboard).mockResolvedValue(dash());
+    vi.mocked(createSubject).mockReturnValue(new Promise(() => {}));
+    render(<DashboardPage />);
+    await userEvent.type(await screen.findByLabelText('Subject name'), 'Biology');
+    await userEvent.click(screen.getByRole('button', { name: 'Create subject' }));
+    const busy = await screen.findByRole('button', { name: 'Creating...' }) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    await userEvent.click(busy);
+    expect(createSubject).toHaveBeenCalledTimes(1);
+  });
 });

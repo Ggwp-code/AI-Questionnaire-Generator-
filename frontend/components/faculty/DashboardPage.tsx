@@ -8,6 +8,7 @@ import StatusBadge from './StatusBadge';
 import { formatHash } from './route';
 import { timeAgo } from './timeAgo';
 import { plural } from './plural';
+import { Loading, Skeleton, Spinner } from './Skeleton';
 
 const panel = 'rounded-2xl bg-surface p-5 shadow-sm';
 const button = 'rounded-full bg-accent px-5 py-2 text-sm font-medium text-white hover:bg-accent-hover';
@@ -26,6 +27,7 @@ export default function DashboardPage() {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [name, setName] = useState('');
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -35,7 +37,8 @@ export default function DashboardPage() {
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || creating) return;
+    setCreating(true);
     try {
       await createSubject(name.trim());
       setName('');
@@ -43,6 +46,8 @@ export default function DashboardPage() {
       setError(null);
     } catch (err) {
       setError(err as Error);
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -54,9 +59,15 @@ export default function DashboardPage() {
       </div>
       <ErrorNotice error={error} />
       {!data && !error && (
-        <div role="status" aria-busy="true" className="h-40 animate-pulse rounded-2xl bg-surface">
-          <span className="sr-only">Loading dashboard</span>
-        </div>
+        <Loading label="Loading dashboard">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28 rounded-2xl" />)}
+          </div>
+          <div className="mt-6 grid gap-6 md:grid-cols-5">
+            <div className="space-y-3 md:col-span-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-12" />)}</div>
+            <div className="space-y-3 md:col-span-2">{[0, 1].map((i) => <Skeleton key={i} className="h-20 rounded-xl" />)}</div>
+          </div>
+        </Loading>
       )}
       {data && (
         <>
@@ -120,7 +131,9 @@ export default function DashboardPage() {
                   <input value={name} onChange={(e) => setName(e.target.value)}
                     className="mt-1 block rounded-lg border border-warm-border px-3 py-2" />
                 </label>
-                <button type="submit" className={button}>Create subject</button>
+                <button type="submit" disabled={creating} className={`${button} inline-flex items-center gap-1 disabled:opacity-60`}>
+                  {creating ? <><Spinner />Creating...</> : 'Create subject'}
+                </button>
               </form>
             </div>
           </div>
