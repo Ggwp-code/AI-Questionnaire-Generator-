@@ -32,8 +32,10 @@ the Upload button only greys out.
   - on the dashboard's first load the count tiles count up from 0 (about 600 ms), and recent papers and
     subject cards appear in a quick stagger;
   - cards and table rows lift slightly with a soft shadow on hover; buttons press in slightly;
-  - "Generating" and "Processing" labels pulse gently;
   - the viewer's panel, window and bar fade and scale in (about 150 ms).
+- **The background grid.** The page background's line grid (`index.html`) places each dot by its top-left
+  corner, so the dots sit about 3 px below and right of the line crossings: each dot is offset by half its
+  size so it is centred on its crossing, and the grid's motion stops under reduced motion.
 - **Colours that render nothing.** Classes such as `border-warm`, `bg-warm/30` and `hover:bg-warm/40` produce no
   CSS (the theme's `warm` has shades only) and are replaced by defined shades (`border-warm-border`,
   `bg-warm-100`, `hover:bg-warm-100`), the deferred minor from the last two reviews.
@@ -41,6 +43,7 @@ the Upload button only greys out.
 ## Non-goals
 
 - Sliding page transitions, confetti, a loading splash screen, dark mode.
+- Pulsing status labels (dropped by the instructor on 2026-12-07).
 - Signing out of Google itself, or of every Access application (`<team>.cloudflareaccess.com/cdn-cgi/access/logout`).
 - New loading behaviour on the server.
 
