@@ -8,8 +8,12 @@ vi.mock('./services/tribunalApi', async (orig) => ({
   getDashboard: vi.fn(),
   getDevUser: vi.fn(),
   setDevUser: vi.fn(),
+  clearDevUser: vi.fn(),
 }));
-import { getDashboard, getDevUser, listSubjects, me } from './services/tribunalApi';
+vi.mock('./components/faculty/navigate', () => ({ navigate: vi.fn() }));
+import { clearDevUser, getDashboard, getDevUser, listSubjects, me } from './services/tribunalApi';
+import { navigate } from './components/faculty/navigate';
+import userEvent from '@testing-library/user-event';
 import App from './App';
 
 const EMPTY = { user: { email: 'me@x.y', is_admin: false },
@@ -75,5 +79,21 @@ describe('App', () => {
     }
     localStorage.clear();
     vi.unstubAllGlobals();
+  });
+
+  it('signs out through Cloudflare Access in a production build', async () => {
+    vi.stubEnv('VITE_AUTH_MODE', 'prod');
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(navigate).toHaveBeenCalledWith('/cdn-cgi/access/logout');
+  });
+  it('signs out to the dev sign-in in a dev build', async () => {
+    vi.stubEnv('VITE_AUTH_MODE', 'dev');
+    vi.mocked(getDevUser).mockReturnValue('me@x.y');
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(clearDevUser).toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
   });
 });

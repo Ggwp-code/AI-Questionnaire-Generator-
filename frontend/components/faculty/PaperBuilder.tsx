@@ -6,7 +6,7 @@ import ErrorNotice from './ErrorNotice';
 import { noUsablePages } from './LibraryPage';
 import TemplateForm from './TemplateForm';
 
-const field = 'mt-1 block rounded-lg border border-warm px-3 py-2';
+const field = 'mt-1 block rounded-lg border border-warm-border px-3 py-2';
 const button = 'rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50';
 
 export default function PaperBuilder({ sid, onCreated }: { sid: string; onCreated: (pid: string) => void }) {
@@ -55,7 +55,7 @@ export default function PaperBuilder({ sid, onCreated }: { sid: string; onCreate
 
   return (
     <div className="space-y-4">
-      <form onSubmit={submit} className="space-y-4 rounded-xl border border-warm p-4">
+      <form onSubmit={submit} className="space-y-4 rounded-xl border border-warm-border p-4">
         <ErrorNotice error={error} />
         <label className="block text-sm text-ink">
           Paper title

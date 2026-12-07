@@ -8,7 +8,7 @@ import StageHistory from './StageHistory';
 import StatusBadge from './StatusBadge';
 
 const SHOWN = ['drafted', 'needs_review', 'approved'];
-const btn = 'rounded-full border border-warm px-3 py-1 text-sm hover:bg-warm/40 disabled:opacity-50';
+const btn = 'rounded-full border border-warm-border px-3 py-1 text-sm hover:bg-warm-100 disabled:opacity-50';
 
 function Body({ c, slot, scope }: { c: { question: string; answer: string; rubric: RubricItem[]; options: string[] | null; correct_option: number | null; citations: string[] }; slot: Slot; scope: string }) {
   const cites = slot.citations.filter((x) => c.citations.includes(x.passage_id));
@@ -57,7 +57,7 @@ export default function SlotCard({ paper, slot, onChanged, types = [] }: {
   };
 
   return (
-    <article className="space-y-2 rounded-2xl border border-warm p-4">
+    <article className="space-y-2 rounded-2xl border border-warm-border p-4">
       <h3 className="font-medium">Question {slot.number}</h3>
       <p className="text-xs text-ink/60">
         <span>{types.find((t) => t.key === slot.question_type)?.label ?? slot.question_type}</span>
@@ -72,7 +72,7 @@ export default function SlotCard({ paper, slot, onChanged, types = [] }: {
         <>
           <Body c={content} slot={slot} scope="stem" />
           {content.parts?.map((p) => (
-            <div key={p.label} className="ml-3 border-l border-warm pl-3">
+            <div key={p.label} className="ml-3 border-l border-warm-border pl-3">
               <p className="text-sm font-medium">Part {p.label}</p>
               <Body c={p} slot={slot} scope={p.label} />
             </div>

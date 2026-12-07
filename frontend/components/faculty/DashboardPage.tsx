@@ -96,7 +96,7 @@ export default function DashboardPage() {
                 {data.subjects.map((s) => (
                   <li key={s.id}>
                     <a href={formatHash({ view: 'subject', sid: s.id, tab: 'library' })}
-                      className="block rounded-xl border border-warm px-4 py-3 hover:border-accent">
+                      className="block rounded-xl border border-warm-border px-4 py-3 hover:border-accent">
                       <span className="flex items-center justify-between">
                         <span className="font-medium">{s.name}</span>
                         <span className="text-xs text-ink/60">{s.role}</span>
@@ -118,7 +118,7 @@ export default function DashboardPage() {
                 <label className="text-sm">
                   Subject name
                   <input value={name} onChange={(e) => setName(e.target.value)}
-                    className="mt-1 block rounded-lg border border-warm px-3 py-2" />
+                    className="mt-1 block rounded-lg border border-warm-border px-3 py-2" />
                 </label>
                 <button type="submit" className={button}>Create subject</button>
               </form>

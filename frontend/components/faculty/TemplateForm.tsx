@@ -12,7 +12,7 @@ const blank = (): Row => ({
   title: '', question_type: '', bloom: '', difficulty: '', count: '1', marks_each: '1',
   answer_any: '', split: false, parts: '',
 });
-const field = 'mt-1 block rounded-lg border border-warm px-3 py-2';
+const field = 'mt-1 block rounded-lg border border-warm-border px-3 py-2';
 const button = 'rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50';
 
 const partList = (r: Row) => r.parts.split(',').map((s) => s.trim()).filter(Boolean).map(Number);
@@ -82,7 +82,7 @@ export default function TemplateForm({ onCreated }: { onCreated: (t: Template) =
   );
 
   return (
-    <form onSubmit={submit} className="space-y-4 rounded-xl border border-warm p-4">
+    <form onSubmit={submit} className="space-y-4 rounded-xl border border-warm-border p-4">
       <ErrorNotice error={error} />
       {missing && <p role="alert" className="text-sm text-red-800">{missing}</p>}
       <label className="block text-sm text-ink">
@@ -92,7 +92,7 @@ export default function TemplateForm({ onCreated }: { onCreated: (t: Template) =
       {rows.map((r, i) => {
         const problem = partsProblem(r);
         return (
-          <fieldset key={i} className="space-y-2 border-t border-warm pt-3">
+          <fieldset key={i} className="space-y-2 border-t border-warm-border pt-3">
             <legend className="text-sm font-medium text-ink">Section {i + 1}</legend>
             <div className="flex flex-wrap items-end gap-3">
               <label className="text-sm text-ink">

@@ -37,7 +37,7 @@ export default function StageHistory({ pid, n }: { pid: string; n: number }) {
   return (
     <section className="text-sm">
       <button type="button" aria-expanded={open} onClick={toggle}
-        className="rounded-full border border-warm px-3 py-1 hover:bg-warm/40">How this question was made</button>
+        className="rounded-full border border-warm-border px-3 py-1 hover:bg-warm-100">How this question was made</button>
       {open && (
         <div className="mt-2">
           <ErrorNotice error={error} />

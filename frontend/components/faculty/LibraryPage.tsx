@@ -85,7 +85,7 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
         <label className="text-sm text-ink">
           OCR languages
           <input value={languages} placeholder={placeholder} onChange={(e) => setLanguages(e.target.value)}
-            className="mt-1 block rounded-lg border border-warm px-3 py-2" />
+            className="mt-1 block rounded-lg border border-warm-border px-3 py-2" />
         </label>
         <button type="submit" disabled={!file || uploading} className={button}>Upload</button>
       </form>
@@ -94,7 +94,7 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm text-ink">
           <thead>
-            <tr className="border-b border-warm font-display">
+            <tr className="border-b border-warm-border font-display">
               <th className="py-2 pr-4">File</th><th className="pr-4">Status</th>
               <th className="pr-4">Pages</th><th className="pr-4">Notes</th><th>Actions</th>
             </tr>

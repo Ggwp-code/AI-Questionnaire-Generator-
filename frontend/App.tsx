@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ApiError, getDevUser, me } from './services/tribunalApi';
+import { ApiError, clearDevUser, getDevUser, me } from './services/tribunalApi';
 import type { User } from './services/tribunalTypes';
 import { useRoute } from './components/faculty/route';
+import { navigate } from './components/faculty/navigate';
+import { LogOut } from 'lucide-react';
 import DevSignIn from './components/faculty/DevSignIn';
 import ErrorNotice from './components/faculty/ErrorNotice';
 import DashboardPage from './components/faculty/DashboardPage';
@@ -16,6 +18,14 @@ const App: React.FC = () => {
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [route] = useRoute();
 
+  // Access holds the session in production; a dev build only remembers the typed-in email.
+  const signOut = () => {
+    if (!devMode) return navigate('/cdn-cgi/access/logout');
+    clearDevUser();
+    setUser(null);
+    setSignedIn(false);
+  };
+
   useEffect(() => {
     if (!signedIn) return;
     me().then(setUser, setError);
@@ -29,7 +39,7 @@ const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-paper font-sans text-ink">
-      <header className="border-b border-warm bg-surface/70">
+      <header className="border-b border-warm-border bg-surface/70">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <nav className="flex items-center gap-6" aria-label="Main">
             <a href="#/" className="font-display text-lg font-bold text-accent">Tribunal</a>
@@ -39,6 +49,12 @@ const App: React.FC = () => {
             <span>{user?.email}</span>
             {user?.is_admin && (
               <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-medium text-accent-hover">Admin</span>
+            )}
+            {signedIn && (
+              <button type="button" onClick={signOut}
+                className="inline-flex items-center gap-1 rounded-full border border-warm-border px-3 py-1 text-sm hover:bg-warm-100">
+                <LogOut aria-hidden="true" className="h-4 w-4" />Sign out
+              </button>
             )}
           </div>
         </div>

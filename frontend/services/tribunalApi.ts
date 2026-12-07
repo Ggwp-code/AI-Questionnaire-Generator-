@@ -26,6 +26,14 @@ export function getDevUser(): string | null {
   }
 }
 
+export function clearDevUser(): void {
+  try {
+    localStorage.removeItem(DEV_USER_KEY);
+  } catch {
+    // storage unavailable: nothing was stored
+  }
+}
+
 export function setDevUser(email: string): void {
   try {
     localStorage.setItem(DEV_USER_KEY, email);

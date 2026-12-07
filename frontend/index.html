@@ -41,8 +41,18 @@
             animation: {
               'fade-in': 'fadeIn 0.5s ease-out',
               'slide-up': 'slideUp 0.5s ease-out',
+              'rise': 'rise 0.2s ease-out both',
+              'pop': 'pop 0.15s ease-out both',
             },
             keyframes: {
+              rise: {
+                '0%': { opacity: '0', transform: 'translateY(4px)' },
+                '100%': { opacity: '1', transform: 'none' },
+              },
+              pop: {
+                '0%': { opacity: '0', transform: 'scale(0.97)' },
+                '100%': { opacity: '1', transform: 'none' },
+              },
               fadeIn: {
                 '0%': { opacity: '0' },
                 '100%': { opacity: '1' },
@@ -75,6 +85,19 @@
       ::-webkit-scrollbar-thumb {
         background: #e7e5e4;
         border-radius: 10px;
+      }
+
+      /* Loading placeholders: a soft sweep across a warm grey shape; still for reduced motion */
+      .skeleton {
+        background: linear-gradient(90deg, #ffedd5 25%, #fff7ed 40%, #ffedd5 60%);
+        background-size: 300% 100%;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .skeleton { animation: skeleton-sweep 1.4s ease-in-out infinite; }
+      }
+      @keyframes skeleton-sweep {
+        0% { background-position: 100% 0; }
+        100% { background-position: 0 0; }
       }
 
       /* Heartbeat pulse grid */

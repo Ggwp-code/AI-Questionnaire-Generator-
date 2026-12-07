@@ -25,7 +25,7 @@ export default function PapersPage({ sid }: { sid: string }) {
         <thead><tr><th className="py-2">Paper</th><th>Status</th><th>Created</th><th>Template</th></tr></thead>
         <tbody>
           {papers.map((p) => (
-            <tr key={p.id} className="border-t border-warm">
+            <tr key={p.id} className="border-t border-warm-border">
               <td className="py-2"><a href={formatHash({ view: 'paper', pid: p.id })} className="text-accent hover:underline">{p.title}</a></td>
               <td><StatusBadge status={p.status} /></td>
               <td>{new Date(p.created_at).toLocaleString()}</td>

@@ -8,8 +8,8 @@ interface Block { question: string; answer: string; rubric: RubricItem[]; option
 const toBlock = (c: { question: string; answer: string; rubric: RubricItem[]; options: string[] | null; correct_option: number | null }): Block =>
   ({ question: c.question, answer: c.answer, rubric: c.rubric, options: c.options, correct: c.correct_option });
 
-const field = 'w-full rounded-lg border border-warm px-2 py-1 text-sm';
-const small = 'rounded-full border border-warm px-3 py-1 text-xs hover:bg-warm/40';
+const field = 'w-full rounded-lg border border-warm-border px-2 py-1 text-sm';
+const small = 'rounded-full border border-warm-border px-3 py-1 text-xs hover:bg-warm-100';
 
 function BlockEditor({ block, onChange, prefix, group, stemOnly, errors }: {
   group: string; block: Block; onChange: (b: Block) => void; prefix: string; stemOnly?: boolean; errors?: string[];
@@ -105,11 +105,11 @@ export default function SlotEditor({ paper, slot, onSaved, onCancel }: {
   const shown = error instanceof ApiError ? new ApiError(error.status, error.code, error.message, rest) : error;
 
   return (
-    <div className="space-y-3 rounded-xl border border-warm p-3">
+    <div className="space-y-3 rounded-xl border border-warm-border p-3">
       <ErrorNotice error={shown} />
       <BlockEditor group={slot.id} block={top} onChange={setTop} prefix="" stemOnly={hasParts} />
       {parts.map((b, i) => (
-        <fieldset key={i} className="space-y-2 rounded-lg border border-warm p-3">
+        <fieldset key={i} className="space-y-2 rounded-lg border border-warm-border p-3">
           <legend className="px-1 text-sm font-medium">Part {current.parts![i].label}</legend>
           <BlockEditor group={slot.id} block={b} prefix={`Part ${current.parts![i].label}`} errors={partErrors(i)}
             onChange={(nb) => setParts(parts.map((x, j) => (j === i ? nb : x)))} />

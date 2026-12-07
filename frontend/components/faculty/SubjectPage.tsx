@@ -89,7 +89,7 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
           <label className="text-sm text-ink">
             Colleague email
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 block rounded-lg border border-warm px-3 py-2" />
+              className="mt-1 block rounded-lg border border-warm-border px-3 py-2" />
           </label>
           <button type="submit" className="rounded-full bg-accent px-5 py-2 text-sm font-medium text-white hover:bg-accent-hover">
             Add colleague
