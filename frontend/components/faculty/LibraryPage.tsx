@@ -23,7 +23,6 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
   const [languages, setLanguages] = useState('');
   const [placeholder, setPlaceholder] = useState('');
   const viewer = useViewer();
-  const inPlace = (owner: string) => viewer.state?.owner === owner && viewer.state.mode === 'inline';
 
   const [loaded, setLoaded] = useState(false);
   // Topics arrive when processing finishes, so a drop in busy documents is a change the header must see.
@@ -120,9 +119,7 @@ export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged
                     onClick={() => act(() => reprocessDocument(d.id))}>Reprocess</button>
                 </td>
               </tr>
-              {inPlace(`document:${d.id}`) && (
-                <tr><td colSpan={5} className="pb-3"><InlineViewer owner={`document:${d.id}`} /></td></tr>
-              )}
+              <InlineViewer owner={`document:${d.id}`} colSpan={5} />
               </Fragment>
             ))}
           </tbody>

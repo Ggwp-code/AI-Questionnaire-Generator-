@@ -7,9 +7,9 @@ import { InlineViewer, useViewer } from './PageViewer';
 
 const btn = 'rounded-full border border-warm px-3 py-1 text-xs hover:bg-warm/40';
 
-export default function PassageViewer({ citation, questionNumber }: { citation: Citation; questionNumber: number }) {
+/** `owner` names this place for the page viewer: question, stem or part, and passage. */
+export default function PassageViewer({ citation, owner }: { citation: Citation; owner: string }) {
   const viewer = useViewer();
-  const owner = `citation:${questionNumber}:${citation.passage_id}`;
   const [passage, setPassage] = useState<Passage | null>(null);
   const [error, setError] = useState<ApiError | Error | null>(null);
 

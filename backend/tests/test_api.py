@@ -769,3 +769,20 @@ def test_page_of_an_unreadable_pdf(client, ctx, ready):
     documents.RENDERER = documents.PageRenderer()  # forget the copy opened by earlier requests
     r = client.get(f"/api/documents/{did}/pages/1", headers=h(A))
     assert r.status_code == 422 and r.json()["error"]["message"] == "file is not a readable PDF"
+
+
+def test_page_route_frees_its_database_connection_before_rendering(client, ctx, ready, monkeypatch):
+    import tribunal.api.routers.documents as documents
+
+    _, did = ready
+    pool = ctx.session_factory.kw["bind"].pool
+    seen = []
+
+    class Probe:
+        def render(self, key, load, page):
+            seen.append(pool.checkedout())
+            return b"RIFF\x00\x00\x00\x00WEBP"
+
+    monkeypatch.setattr(documents, "RENDERER", Probe())
+    assert client.get(f"/api/documents/{did}/pages/1", headers=h(A)).status_code == 200
+    assert seen == [0]

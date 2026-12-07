@@ -18,7 +18,6 @@ export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const viewer = useViewer();
-  const inPlace = (owner: string) => viewer.state?.owner === owner && viewer.state.mode === 'inline';
 
   useEffect(() => {
     let live = true;
@@ -101,9 +100,7 @@ export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?
                   )}
                 </td>
               </tr>
-              {inPlace(`topic:${t.id}`) && (
-                <tr><td colSpan={4} className="pb-3"><InlineViewer owner={`topic:${t.id}`} /></td></tr>
-              )}
+              <InlineViewer owner={`topic:${t.id}`} colSpan={4} />
               </Fragment>
             ))}
           </tbody>

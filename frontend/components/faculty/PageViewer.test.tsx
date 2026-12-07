@@ -9,7 +9,7 @@ vi.mock('../../services/tribunalApi', async (orig) => ({
   fetchPageImage: vi.fn(),
 }));
 import { ApiError, fetchPageImage, getDocument } from '../../services/tribunalApi';
-import { InlineViewer, ViewerProvider, useViewer } from './PageViewer';
+import { InlineViewer, ViewerProvider, clampToViewport, useViewer } from './PageViewer';
 
 const doc = (id: string, filename: string, page_count: number): DocumentInfo => ({
   id, filename, status: 'ready', error: null, page_count, created_at: '', ready_at: null,
@@ -108,7 +108,7 @@ describe('PageViewer', () => {
     expect(asked).not.toContain(9);
   });
 
-  it('ignores a late response for a page no longer selected', async () => {
+  it('keeps one page request in flight and shows only the selected page', async () => {
     let release: (b: Blob) => void = () => {};
     vi.mocked(fetchPageImage).mockImplementation((did, n) =>
       n === 8 ? new Promise<Blob>((r) => { release = r; }) : Promise.resolve(blob(did, n)));
@@ -117,12 +117,12 @@ describe('PageViewer', () => {
     await vi.waitFor(() => expect(image().getAttribute('src')).toBe('blob:d1-7'));
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await vi.waitFor(() => expect(image().getAttribute('src')).toBe('blob:d1-9'));
-    await act(async () => { release(blob('d1', 8)); });
-    expect(image().getAttribute('src')).toBe('blob:d1-9');
     expect(screen.getByText('Page 9 of 73')).toBeTruthy();
+    expect(vi.mocked(fetchPageImage).mock.calls.map((c) => c[1])).toEqual([7, 8]); // 9 waits for 8 to settle
+    await act(async () => { release(blob('d1', 8)); });
+    await vi.waitFor(() => expect(image().getAttribute('src')).toBe('blob:d1-9'));
+    expect(vi.mocked(fetchPageImage).mock.calls.map((c) => c[1])).toEqual([7, 8, 9]);
   });
-
   it('replaces the open page when another is opened', async () => {
     setup();
     await userEvent.click(screen.getByRole('button', { name: 'Open 7' }));
@@ -162,5 +162,81 @@ describe('PageViewer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open 7' }));
     expect(await screen.findByText('file is not a readable PDF')).toBeTruthy();
     expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('presses Minimize and Close without grabbing the pointer', async () => {
+    const capture = vi.fn();
+    const original = HTMLElement.prototype.setPointerCapture;
+    HTMLElement.prototype.setPointerCapture = capture;
+    try {
+      setup();
+      await userEvent.click(screen.getByRole('button', { name: 'Open 7' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Enlarge' }));
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Minimize' }), { pointerId: 1 });
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Close' }), { pointerId: 1 });
+      expect(capture).not.toHaveBeenCalled();
+      fireEvent.pointerDown(screen.getByRole('dialog').querySelector('header')!, { pointerId: 1 });
+      expect(capture).toHaveBeenCalled();
+    } finally {
+      HTMLElement.prototype.setPointerCapture = original;
+    }
+  });
+
+  it('clears a page error when going back to a page that loaded', async () => {
+    vi.mocked(fetchPageImage).mockImplementation(async (did, n) => {
+      if (n === 8) throw new ApiError(500, 'boom', 'Page 8 failed', []);
+      return blob(did, n);
+    });
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Open 7' }));
+    await vi.waitFor(() => expect(image().getAttribute('src')).toBe('blob:d1-7'));
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Page 8 failed')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Prev' }));
+    await vi.waitFor(() => expect(screen.queryByText('Page 8 failed')).toBeNull());
+    expect(image().getAttribute('src')).toBe('blob:d1-7');
+  });
+
+  it('keeps a failed document lookup visible after the page loads', async () => {
+    vi.mocked(getDocument).mockRejectedValue(new ApiError(500, 'boom', 'Document lookup failed', []));
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Open 7' }));
+    await vi.waitFor(() => expect(image().getAttribute('src')).toBe('blob:d1-7'));
+    expect(screen.getByText('Document lookup failed')).toBeTruthy();
+  });
+
+  it('keeps at most 20 pages cached', async () => {
+    vi.mocked(getDocument).mockResolvedValue(doc('d1', 'notes.pdf', 40));
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Open 1' }));
+    for (let n = 2; n <= 25; n++) {
+      await vi.waitFor(() => expect(image().getAttribute('src')).toBe(`blob:d1-${n - 1}`));
+      await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    }
+    await vi.waitFor(() => expect(image().getAttribute('src')).toBe('blob:d1-25'));
+    expect(revoke).toHaveBeenCalledWith('blob:d1-1');
+    expect(revoke).not.toHaveBeenCalledWith('blob:d1-25');
+  });
+
+  it('keeps keyboard focus in sensible places', async () => {
+    vi.mocked(getDocument).mockResolvedValue(doc('d1', 'notes.pdf', 8));
+    setup();
+    const opener = screen.getByRole('button', { name: 'Open 7' });
+    await userEvent.click(opener);
+    await userEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await screen.findByText('Page 8 of 8');
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: /notes\.pdf/ })); // Next is now disabled
+    await userEvent.click(screen.getByRole('button', { name: 'Enlarge' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Minimize' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Restore' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('keeps the floating window inside the viewport', () => {
+    expect(clampToViewport({ x: 900, y: 700 }, { width: 400, height: 300 }, { width: 1000, height: 800 })).toEqual({ x: 600, y: 500 });
+    expect(clampToViewport({ x: -50, y: -10 }, { width: 400, height: 300 }, { width: 1000, height: 800 })).toEqual({ x: 0, y: 0 });
+    expect(clampToViewport({ x: 300, y: 100 }, { width: 1200, height: 900 }, { width: 1000, height: 800 })).toEqual({ x: 0, y: 0 });
   });
 });

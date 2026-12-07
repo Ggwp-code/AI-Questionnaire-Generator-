@@ -129,17 +129,19 @@ def get_document(did: str, user: User = Depends(current_user), session: Session 
     doc = _member_document(session, did, user)
     excluded = list(session.scalars(select(Page.page_number).where(Page.document_id == did, Page.excluded)
                                     .order_by(Page.page_number)))
-    out = _doc_json(doc, excluded)
+    out, key = _doc_json(doc, excluded), doc.storage_key
     if out["page_count"] is None:  # not ingested yet: count from the PDF itself
-        out["page_count"] = RENDERER.page_count(did, lambda: ctx.store.get(doc.storage_key))
+        session.commit()  # give the connection back before waiting on the renderer
+        out["page_count"] = RENDERER.page_count(did, lambda: ctx.store.get(key))
     return out
 
 
 @router.get("/documents/{did}/pages/{n}")
 def page_image(did: str, n: int, user: User = Depends(current_user), session: Session = DB,
                ctx: AppContext = Depends(get_ctx)) -> Response:
-    doc = _member_document(session, did, user)
-    image = RENDERER.render(did, lambda: ctx.store.get(doc.storage_key), n)
+    key = _member_document(session, did, user).storage_key
+    session.commit()  # give the connection back before waiting on the renderer
+    image = RENDERER.render(did, lambda: ctx.store.get(key), n)
     return Response(content=image, media_type="image/webp", headers={"Cache-Control": "private, max-age=3600"})
 
 

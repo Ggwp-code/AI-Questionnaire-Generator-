@@ -10,7 +10,7 @@ import StatusBadge from './StatusBadge';
 const SHOWN = ['drafted', 'needs_review', 'approved'];
 const btn = 'rounded-full border border-warm px-3 py-1 text-sm hover:bg-warm/40 disabled:opacity-50';
 
-function Body({ c, slot }: { c: { question: string; answer: string; rubric: RubricItem[]; options: string[] | null; correct_option: number | null; citations: string[] }; slot: Slot }) {
+function Body({ c, slot, scope }: { c: { question: string; answer: string; rubric: RubricItem[]; options: string[] | null; correct_option: number | null; citations: string[] }; slot: Slot; scope: string }) {
   const cites = slot.citations.filter((x) => c.citations.includes(x.passage_id));
   return (
     <div className="space-y-1 text-sm">
@@ -24,7 +24,7 @@ function Body({ c, slot }: { c: { question: string; answer: string; rubric: Rubr
       {c.rubric.length > 0 && (
         <ul className="list-disc pl-6">{c.rubric.map((r, i) => <li key={i}>{r.criterion} ({r.marks})</li>)}</ul>
       )}
-      {cites.map((x) => <PassageViewer key={x.passage_id} citation={x} questionNumber={slot.number} />)}
+      {cites.map((x) => <PassageViewer key={x.passage_id} citation={x} owner={`citation:${slot.number}:${scope}:${x.passage_id}`} />)}
     </div>
   );
 }
@@ -70,11 +70,11 @@ export default function SlotCard({ paper, slot, onChanged, types = [] }: {
       <ErrorNotice error={error} />
       {shown && content && !editing && (
         <>
-          <Body c={content} slot={slot} />
+          <Body c={content} slot={slot} scope="stem" />
           {content.parts?.map((p) => (
             <div key={p.label} className="ml-3 border-l border-warm pl-3">
               <p className="text-sm font-medium">Part {p.label}</p>
-              <Body c={p} slot={slot} />
+              <Body c={p} slot={slot} scope={p.label} />
             </div>
           ))}
           {disputed && (

@@ -8,7 +8,7 @@ import pytest
 from pdf_fixtures import digital_pdf
 from PIL import Image
 
-from tribunal.errors import ValidationFailed
+from tribunal.errors import ServiceUnavailable, ValidationFailed
 from tribunal.ingestion.render import PageNotFound, PageRenderer
 
 
@@ -94,3 +94,31 @@ def test_renders_from_two_threads():
 def test_unreadable_pdf_raises_validation_failed():
     with pytest.raises(ValidationFailed):
         PageRenderer().render("bad", lambda: b"%PDF-not really", 1)
+
+
+def test_load_happens_outside_the_lock():
+    r = PageRenderer()
+    r.render("b", lambda: _pdf((200, 200)), 1)
+    started, gate, done = threading.Event(), threading.Event(), []
+
+    def slow():
+        started.set()
+        gate.wait(5)
+        return _pdf((200, 200))
+
+    loader = threading.Thread(target=lambda: r.render("a", slow, 1))
+    loader.start()
+    assert started.wait(2)
+    other = threading.Thread(target=lambda: done.append(r.render("b", lambda: pytest.fail("b was re-read"), 1)))
+    other.start()
+    other.join(2)
+    gate.set()
+    loader.join(5)
+    assert done, "an open document must render while another document is still loading"
+
+
+def test_busy_renderer_says_so():
+    r = PageRenderer(lock_timeout=0.1)
+    with r._lock:  # another request is rendering
+        with pytest.raises(ServiceUnavailable):
+            r.render("x", lambda: _pdf((200, 200)), 1)

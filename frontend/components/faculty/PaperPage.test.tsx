@@ -379,4 +379,21 @@ describe('PaperPage', () => {
     expect(screen.getAllByText('Drafted').length).toBe(2); // the paper and its first question
     expect(screen.queryByText('needs review')).toBeNull();
   });
+
+  it('opens one panel when the stem and a part cite the same passage', async () => {
+    const parts = [{ label: '(a)', question: 'Part A q', answer: 'A', rubric: [], citations: ['ps1'], options: null, correct_option: null }];
+    vi.mocked(getPaper).mockResolvedValue(paper([slot({ revision: rev({ content: content({ question: 'The stem', parts }) }) })]));
+    vi.mocked(getPassage).mockResolvedValue({ id: 'ps1', document_id: 'd1', filename: 'f.pdf', page_number: 7, text: 'Passage body text', url: '/p' });
+    vi.mocked(getDocument).mockResolvedValue({ id: 'd1', filename: 'f.pdf', status: 'ready', error: null, page_count: 12,
+      created_at: '', ready_at: null, searchable_seconds: null, excluded_pages: [] });
+    vi.mocked(fetchPageImage).mockResolvedValue(new Blob(['x']));
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:page'), revokeObjectURL: vi.fn() }));
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
+    const views = await screen.findAllByRole('button', { name: 'View passage' });
+    expect(views).toHaveLength(2);
+    await userEvent.click(views[1]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Open page' }));
+    await screen.findByText('Page 7 of 12');
+    expect(screen.getAllByRole('region', { name: 'f.pdf, page 7 of 12' })).toHaveLength(1);
+  });
 });

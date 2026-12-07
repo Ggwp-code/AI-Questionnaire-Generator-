@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -173,5 +174,16 @@ describe('TopicsPage', () => {
     await userEvent.click(await screen.findByText('Hidden topics (1)'));
     await userEvent.click(screen.getByRole('button', { name: 'Unhide' }));
     await vi.waitFor(() => expect(onChanged).toHaveBeenCalledTimes(3));
+  });
+
+  it('opens in place under React StrictMode too', async () => {
+    vi.mocked(listTopics).mockResolvedValue([topic({})]);
+    vi.mocked(getDocument).mockResolvedValue({ id: 'd1', filename: 'f.pdf', status: 'ready', error: null, page_count: 12,
+      created_at: '', ready_at: null, searchable_seconds: null, excluded_pages: [] });
+    vi.mocked(fetchPageImage).mockResolvedValue(new Blob(['x']));
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:page'), revokeObjectURL: vi.fn() }));
+    render(<StrictMode><ViewerProvider><TopicsPage sid="s1" /></ViewerProvider></StrictMode>);
+    await userEvent.click(await screen.findByRole('button', { name: 'Open page' }));
+    expect(await screen.findByRole('region', { name: 'f.pdf, page 3 of 12' })).toBeTruthy();
   });
 });
