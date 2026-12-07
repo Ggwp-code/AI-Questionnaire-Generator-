@@ -11,7 +11,7 @@ import { usePolling } from './usePolling';
 
 const busy = (d: DocumentInfo) => d.status === 'queued' || d.status === 'processing';
 export const noUsablePages = (d: DocumentInfo) => !!d.page_count && d.excluded_pages.length >= d.page_count;
-const button = 'rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50';
+const button = 'rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50 transition motion-safe:active:scale-[0.98]';
 
 export default function LibraryPage({ sid, onChanged }: { sid: string; onChanged?: () => void }) {
   const [docs, setDocs] = useState<DocumentInfo[]>([]);

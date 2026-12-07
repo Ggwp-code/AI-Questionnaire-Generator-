@@ -174,6 +174,7 @@
         width: 6px;
         height: 6px;
         border-radius: 50%;
+        margin: -2.5px 0 0 -2.5px; /* centre the 6 px dot on the 1 px lines' crossing, not its corner */
         background: rgba(234, 88, 12, 0.15);
         animation: dot-pulse 4s ease-in-out infinite;
       }
@@ -190,6 +191,9 @@
       .pulse-dot:nth-child(18) { top: 80%; left: 50%; animation-delay: 1.4s; }
       .pulse-dot:nth-child(19) { top: 80%; left: 75%; animation-delay: 1.9s; }
 
+      @media (prefers-reduced-motion: reduce) {
+        .pulse-line::after, .pulse-line-v::after, .pulse-dot { animation: none; }
+      }
       @keyframes dot-pulse {
         0%, 100% {
           transform: scale(1);

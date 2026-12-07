@@ -7,7 +7,7 @@ import { noUsablePages } from './LibraryPage';
 import TemplateForm from './TemplateForm';
 
 const field = 'mt-1 block rounded-lg border border-warm-border px-3 py-2';
-const button = 'rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50';
+const button = 'rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50 transition motion-safe:active:scale-[0.98]';
 
 export default function PaperBuilder({ sid, onCreated }: { sid: string; onCreated: (pid: string) => void }) {
   const [templates, setTemplates] = useState<Template[]>([]);

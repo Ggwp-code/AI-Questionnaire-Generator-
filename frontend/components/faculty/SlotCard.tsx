@@ -8,7 +8,7 @@ import StageHistory from './StageHistory';
 import StatusBadge from './StatusBadge';
 
 const SHOWN = ['drafted', 'needs_review', 'approved'];
-const btn = 'rounded-full border border-warm-border px-3 py-1 text-sm hover:bg-warm-100 disabled:opacity-50';
+const btn = 'rounded-full border border-warm-border px-3 py-1 text-sm hover:bg-warm-100 disabled:opacity-50 transition motion-safe:active:scale-[0.98]';
 
 function Body({ c, slot, scope }: { c: { question: string; answer: string; rubric: RubricItem[]; options: string[] | null; correct_option: number | null; citations: string[] }; slot: Slot; scope: string }) {
   const cites = slot.citations.filter((x) => c.citations.includes(x.passage_id));

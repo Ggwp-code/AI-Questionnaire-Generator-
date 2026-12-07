@@ -41,7 +41,7 @@ export function clampToViewport(pos: { x: number; y: number }, size: { width: nu
   };
 }
 
-const button = 'inline-flex items-center gap-1 rounded-full border border-warm-border px-3 py-1 text-sm hover:bg-warm-100 disabled:opacity-40';
+const button = 'inline-flex items-center gap-1 rounded-full border border-warm-border px-3 py-1 text-sm hover:bg-warm-100 disabled:opacity-40 transition motion-safe:active:scale-[0.98]';
 const icon = 'h-4 w-4';
 
 /** One page viewer for the whole app: in place under what opened it, floating, or minimized. */
@@ -225,7 +225,7 @@ function InlinePanel() {
   const { v, s, count, onKeyDown, name, label } = usePaging();
   return (
     <section aria-label={label} tabIndex={-1} onKeyDown={onKeyDown}
-      className="mt-3 space-y-3 rounded-2xl border border-warm-border bg-surface p-4 shadow-sm outline-none">
+      className="mt-3 space-y-3 rounded-2xl border border-warm-border bg-surface p-4 shadow-sm outline-none motion-safe:animate-pop">
       <header className="flex flex-wrap items-center gap-3">
         <span className="font-medium">{name}</span>
         <span className="text-sm text-ink/70">Page {s.page} of {count ?? '...'}</span>
@@ -280,7 +280,7 @@ function FloatingViewer() {
     : undefined;
   return (
     <div ref={box} role="dialog" aria-label={label} tabIndex={-1} onKeyDown={onKeyDown} style={style}
-      className="fixed inset-0 z-50 flex flex-col gap-3 bg-surface p-4 shadow-2xl outline-none sm:inset-auto sm:resize sm:overflow-hidden sm:rounded-2xl sm:border sm:border-warm-border">
+      className="fixed inset-0 z-50 flex flex-col gap-3 bg-surface p-4 shadow-2xl outline-none motion-safe:animate-pop sm:inset-auto sm:resize sm:overflow-hidden sm:rounded-2xl sm:border sm:border-warm-border">
       <header onPointerDown={down} onPointerMove={move} onPointerUp={up} style={{ touchAction: 'none' }}
         className="flex cursor-move select-none flex-wrap items-center gap-3">
         <span className="font-medium">{name}</span>
@@ -302,7 +302,7 @@ function MinimizedBar() {
   const restore = useRef<HTMLButtonElement>(null);
   useEffect(() => { restore.current?.focus(); }, []);
   return (
-    <div className="fixed inset-x-0 bottom-0 z-50 flex items-center gap-3 bg-surface px-4 py-3 shadow-lg sm:inset-x-auto sm:bottom-4 sm:right-4 sm:rounded-full sm:border sm:border-warm-border">
+    <div className="fixed inset-x-0 bottom-0 z-50 flex items-center gap-3 bg-surface px-4 py-3 shadow-lg motion-safe:animate-pop sm:inset-x-auto sm:bottom-4 sm:right-4 sm:rounded-full sm:border sm:border-warm-border">
       <span className="text-sm">{name}, page {s.page}</span>
       <button ref={restore} type="button" className={button} onClick={() => v.setMode('floating')}>
         <Maximize2 aria-hidden="true" className={icon} />Restore

@@ -11,7 +11,7 @@ import { seconds } from './seconds';
 import SlotCard from './SlotCard';
 import { usePolling } from './usePolling';
 
-const btn = 'rounded-full border border-warm-border px-4 py-1.5 text-sm hover:bg-warm-100';
+const btn = 'rounded-full border border-warm-border px-4 py-1.5 text-sm hover:bg-warm-100 transition motion-safe:active:scale-[0.98]';
 
 export default function PaperPage({ pid }: { pid: string }) {
   const [paper, setPaper] = useState<Paper | null>(null);

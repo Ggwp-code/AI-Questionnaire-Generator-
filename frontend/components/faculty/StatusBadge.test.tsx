@@ -30,4 +30,9 @@ describe('StatusBadge', () => {
     expect(screen.getByText('Queued').className).toMatch(/bg-warm-100/);
     expect(screen.getByText('Generating').className).toMatch(/text-accent-hover/);
   });
+
+  it('never pulses a label', () => {
+    const { container } = render(<>{['queued', 'running', 'processing', 'ready', 'failed'].map((s) => <StatusBadge key={s} status={s} />)}</>);
+    expect(container.innerHTML).not.toMatch(/animate-pulse/);
+  });
 });

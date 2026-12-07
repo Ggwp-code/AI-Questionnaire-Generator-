@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./services/tribunalApi', async (orig) => ({
@@ -95,5 +95,15 @@ describe('App', () => {
     expect(clearDevUser).toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
+  });
+
+  it('fades each page in and drops the old page on a route change', async () => {
+    vi.stubEnv('VITE_AUTH_MODE', 'prod');
+    vi.mocked(getDashboard).mockReturnValue(new Promise(() => {}));
+    const { container } = render(<App />);
+    expect(container.querySelector('main > [class*="motion-safe:animate-rise"]')).toBeTruthy();
+    expect(await screen.findByText('Loading dashboard')).toBeTruthy();
+    await act(async () => { window.location.hash = '#/subjects/s1/library'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(screen.queryByText('Loading dashboard')).toBeNull();
   });
 });

@@ -61,7 +61,12 @@ const App: React.FC = () => {
       </header>
       <main className="mx-auto max-w-6xl space-y-4 px-6 py-8">
         <ErrorNotice error={error} />
-        <ViewerProvider>{content}</ViewerProvider>
+        <ViewerProvider>
+          {/* keyed by the page (not the tab), so each page fades in fresh and nothing of the last one lingers */}
+          <div key={`${route.view}:${'sid' in route ? route.sid : 'pid' in route ? route.pid : ''}`} className="motion-safe:animate-rise">
+            {content}
+          </div>
+        </ViewerProvider>
       </main>
     </div>
   );

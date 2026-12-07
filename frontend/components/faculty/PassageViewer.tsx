@@ -5,7 +5,7 @@ import type { Citation, Passage } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
 import { InlineViewer, useViewer } from './PageViewer';
 
-const btn = 'rounded-full border border-warm-border px-3 py-1 text-xs hover:bg-warm-100';
+const btn = 'rounded-full border border-warm-border px-3 py-1 text-xs hover:bg-warm-100 transition motion-safe:active:scale-[0.98]';
 
 /** `owner` names this place for the page viewer: question, stem or part, and passage. */
 export default function PassageViewer({ citation, owner }: { citation: Citation; owner: string }) {

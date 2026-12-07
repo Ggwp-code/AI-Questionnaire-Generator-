@@ -9,7 +9,7 @@ import { InlineViewer, useViewer } from './PageViewer';
 const SOURCE: Record<string, string> = {
   bookmark: 'From bookmarks', heading: 'From headings', model: 'Proposed by the model', faculty: 'Added by faculty',
 };
-const button = 'rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50';
+const button = 'rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50 transition motion-safe:active:scale-[0.98]';
 const field = 'mt-1 block rounded-lg border border-warm-border px-3 py-2';
 
 export default function TopicsPage({ sid, onChanged }: { sid: string; onChanged?: () => void }) {

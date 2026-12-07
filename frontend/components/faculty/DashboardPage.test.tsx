@@ -113,4 +113,13 @@ describe('DashboardPage', () => {
     await userEvent.click(busy);
     expect(createSubject).toHaveBeenCalledTimes(1);
   });
+
+  it('brings recent papers and subject cards in one after another', async () => {
+    vi.mocked(getDashboard).mockResolvedValue(dash());
+    render(<DashboardPage />);
+    const paperRow = (await screen.findByRole('link', { name: /Unit test/ })).closest('li')!;
+    const cards = screen.getAllByRole('link', { name: /documents|No documents yet/ }).map((a) => a.closest('li')!);
+    for (const li of [paperRow, ...cards]) expect(li.className).toMatch(/motion-safe:animate-rise/);
+    expect(cards.map((li) => li.style.animationDelay)).toEqual(['0ms', '40ms']);
+  });
 });

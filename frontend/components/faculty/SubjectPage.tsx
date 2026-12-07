@@ -17,13 +17,19 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
   const [nameError, setNameError] = useState<ApiError | Error | null>(null);
   const [countsError, setCountsError] = useState<ApiError | Error | null>(null);
   const [name, setName] = useState<string | null>(null);
+  const [nameLoaded, setNameLoaded] = useState(false);
   const [counts, setCounts] = useState<DashboardSubject | null>(null);
   const [changes, setChanges] = useState(0);
   const [added, setAdded] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    listSubjects().then((l) => live && setName(l.find((s) => s.id === sid)?.name ?? null), (e) => live && setNameError(e));
+    setNameLoaded(false);
+    listSubjects().then((l) => {
+      if (!live) return;
+      setName(l.find((s) => s.id === sid)?.name ?? null);
+      setNameLoaded(true); // a subject missing from the list (an administrator's view) has no name to wait for
+    }, (e) => live && setNameError(e));
     return () => { live = false; };
   }, [sid]);
 
@@ -61,7 +67,7 @@ export default function SubjectPage({ sid, tab }: { sid: string; tab: Tab }) {
       </nav>
       <ErrorNotice error={nameError} />
       <header className="space-y-1">
-        {name === null && !nameError && (
+        {!nameLoaded && !nameError && (
           <Loading label="Loading subject"><Skeleton className="h-9 w-64" /><Skeleton className="mt-2 h-4 w-48" /></Loading>
         )}
         {name && <h1 className="font-display text-3xl font-bold">{name}</h1>}

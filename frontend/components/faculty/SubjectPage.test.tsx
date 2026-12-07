@@ -98,4 +98,11 @@ describe('SubjectPage', () => {
     expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('Physics 101');
     expect(screen.queryByText('Loading subject')).toBeNull();
   });
+
+  it('drops the header placeholder when the subject is not in the list', async () => {
+    vi.mocked(listSubjects).mockResolvedValue([]);
+    render(<SubjectPage sid="s1" tab="topics" />);
+    await vi.waitFor(() => expect(listSubjects).toHaveBeenCalled());
+    await vi.waitFor(() => expect(screen.queryByText('Loading subject')).toBeNull());
+  });
 });

@@ -8,16 +8,17 @@ import StatusBadge from './StatusBadge';
 import { formatHash } from './route';
 import { timeAgo } from './timeAgo';
 import { plural } from './plural';
+import CountUp from './CountUp';
 import { Loading, Skeleton, Spinner } from './Skeleton';
 
 const panel = 'rounded-2xl bg-surface p-5 shadow-sm';
-const button = 'rounded-full bg-accent px-5 py-2 text-sm font-medium text-white hover:bg-accent-hover';
+const button = 'rounded-full bg-accent px-5 py-2 text-sm font-medium text-white hover:bg-accent-hover transition motion-safe:active:scale-[0.98]';
 
 function Tile({ label, value, icon: Icon }: { label: string; value: number; icon: typeof BookOpen }) {
   return (
     <div className={`${panel} flex flex-col gap-1`}>
       <Icon aria-hidden="true" className="h-5 w-5 text-accent" />
-      <p className="font-display text-3xl font-bold">{value}</p>
+      <p className="font-display text-3xl font-bold"><CountUp value={value} /></p>
       <p className="text-sm text-ink/70">{label}</p>
     </div>
   );
@@ -84,10 +85,10 @@ export default function DashboardPage() {
                 <p className="text-sm text-ink/60">No papers yet. Open a subject to build one.</p>
               )}
               <ul className="divide-y divide-warm-border">
-                {data.recent_papers.map((p) => (
-                  <li key={p.id}>
+                {data.recent_papers.map((p, i) => (
+                  <li key={p.id} className="motion-safe:animate-rise" style={{ animationDelay: `${i * 40}ms` }}>
                     <a href={formatHash({ view: 'paper', pid: p.id })}
-                      className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 hover:text-accent">
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-3 transition hover:bg-warm-50 hover:text-accent">
                       <span className="font-medium">{p.title}</span>
                       <span className="text-sm text-ink/70">{p.subject_name}</span>
                       <StatusBadge status={p.status} />
@@ -104,10 +105,10 @@ export default function DashboardPage() {
               <h2 className="font-display text-lg font-semibold">Your subjects</h2>
               {data.subjects.length === 0 && <p className="text-sm text-ink/60">No subjects yet. Create one to start.</p>}
               <ul className="space-y-2">
-                {data.subjects.map((s) => (
-                  <li key={s.id}>
+                {data.subjects.map((s, i) => (
+                  <li key={s.id} className="motion-safe:animate-rise" style={{ animationDelay: `${i * 40}ms` }}>
                     <a href={formatHash({ view: 'subject', sid: s.id, tab: 'library' })}
-                      className="block rounded-xl border border-warm-border px-4 py-3 hover:border-accent">
+                      className="block rounded-xl border border-warm-border px-4 py-3 transition hover:border-accent hover:shadow-md motion-safe:hover:-translate-y-0.5">
                       <span className="flex items-center justify-between">
                         <span className="font-medium">{s.name}</span>
                         <span className="text-xs text-ink/60">{s.role}</span>

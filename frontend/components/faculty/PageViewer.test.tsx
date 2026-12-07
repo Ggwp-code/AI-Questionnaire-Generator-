@@ -263,4 +263,14 @@ describe('PageViewer', () => {
     expect(screen.queryByRole('img')).toBeNull();
     expect(screen.getByTestId('here').querySelector('.skeleton')).toBeTruthy();
   });
+
+  it('pops each viewer form in', async () => {
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Open 7' }));
+    expect((await screen.findByRole('region', { name: /notes\.pdf/ })).className).toMatch(/motion-safe:animate-pop/);
+    await userEvent.click(screen.getByRole('button', { name: 'Enlarge' }));
+    expect(screen.getByRole('dialog').className).toMatch(/motion-safe:animate-pop/);
+    await userEvent.click(screen.getByRole('button', { name: 'Minimize' }));
+    expect(screen.getByText('notes.pdf, page 7').parentElement!.className).toMatch(/motion-safe:animate-pop/);
+  });
 });
