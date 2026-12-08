@@ -43,6 +43,7 @@ class Subject(Base):
     __tablename__ = "subjects"
     id: Mapped[str] = _id()
     name: Mapped[str] = mapped_column(String(300))
+    course_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
     owner_id: Mapped[str] = _fk("users.id")
     created_at: Mapped[datetime] = _created()
 
@@ -140,6 +141,7 @@ class Paper(Base):
     created_by: Mapped[str] = _fk("users.id")
     template_id: Mapped[str] = _fk("paper_templates.id")
     title: Mapped[str] = mapped_column(String(500))
+    exam_title: Mapped[str | None] = mapped_column(String(200), nullable=True)  # the paper's heading
     status: Mapped[str] = mapped_column(String(20), default="queued")
     config_snapshot_id: Mapped[str] = mapped_column(String(64), ForeignKey("config_snapshots.id"))
     document_ids: Mapped[list] = mapped_column(JsonType)

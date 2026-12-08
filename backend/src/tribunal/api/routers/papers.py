@@ -47,6 +47,7 @@ class PaperIn(BaseModel, extra="forbid"):
     topic_ids: list[str]
     document_ids: list[str] | None = None
     title: str = Field(min_length=1, max_length=500)
+    exam_title: str | None = Field(None, max_length=200)
 
 
 class SettingsIn(BaseModel, extra="forbid"):
@@ -137,6 +138,7 @@ def create_paper(body: PaperIn, user: User = Depends(current_user), session: Ses
         raise ValidationFailed("the subject has no ready documents")
     specs = expand_blueprint(parse_template_spec(tpl.spec), topic_ids, ctx.snapshot.config)
     paper = Paper(subject_id=body.subject_id, created_by=user.id, template_id=tpl.id, title=body.title.strip(),
+                  exam_title=(body.exam_title or '').strip() or None,
                   config_snapshot_id=ctx.snapshot.snapshot_id, document_ids=doc_ids, topic_ids=topic_ids)
     session.add(paper)
     session.flush()
@@ -194,7 +196,7 @@ def get_paper(pid: str, user: User = Depends(current_user), session: Session = D
                     "topic_title": s.topic_title, "status": s.status,
                     "status_detail": s.status_detail, "revision": _rev_json(rev) if rev else None,
                     "citations": cites})
-    return {"id": paper.id, "title": paper.title, "status": paper.status, "error": paper.error,
+    return {"id": paper.id, "title": paper.title, "exam_title": paper.exam_title, "status": paper.status, "error": paper.error,
             "subject_id": paper.subject_id, "template": {"id": tpl.id, "name": tpl.name, "version": tpl.version},
             "config_snapshot_id": paper.config_snapshot_id, "document_ids": paper.document_ids,
             "tokens_used": paper.tokens_used,

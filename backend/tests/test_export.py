@@ -310,7 +310,7 @@ def test_key_part_citations_follow_setting(ex, on):
     else:
         assert "citations" not in key_part
     paper_part = export(ctx, pid, "paper")["sections"][0]["questions"][0]["parts"][0]
-    assert set(paper_part) <= {"label", "question", "options"}
+    assert set(paper_part) <= {"label", "question", "options", "marks"}  # nothing from the answer side
 
 
 def test_parts_on_a_slot_without_parts_block_export(ex):
@@ -337,3 +337,48 @@ def test_key_refuses_a_missing_passage(ex):
     with ctx.session_factory() as s, pytest.raises(ExportBlocked) as e:
         _resolve(s, ["nope"])
     assert e.value.details == ["passage nope no longer exists"]
+
+
+def set_header(ctx, pid, exam_title=None, course_code=None, duration=None):
+    from tribunal.db.models import Subject
+
+    with ctx.session_factory.begin() as s:
+        paper = s.get(Paper, pid)
+        paper.exam_title = exam_title
+        s.get(Subject, paper.subject_id).course_code = course_code
+        tpl = s.get(PaperTemplate, paper.template_id)
+        tpl.spec = {**tpl.spec, **({"duration_minutes": duration} if duration else {})}
+
+
+def test_export_carries_the_header_fields(ex):
+    ctx, pid, _ = ex
+    set_header(ctx, pid, "Mid-semester examination", "21CS71", 90)
+    approve(ctx, pid)
+    doc = export(ctx, pid, "paper")
+    assert (doc["exam_title"], doc["course_code"], doc["duration_minutes"]) == ("Mid-semester examination", "21CS71", 90)
+    q = doc["sections"][0]["questions"][0]
+    assert q["type_label"] == "Short answer" and doc["total_marks"] == 6
+
+
+def test_export_leaves_unset_header_fields_empty(ex):
+    ctx, pid, _ = ex
+    approve(ctx, pid)
+    doc = export(ctx, pid, "paper")
+    assert (doc["exam_title"], doc["course_code"], doc["duration_minutes"]) == (None, None, None)
+
+
+def test_export_gives_each_part_its_marks(ex):
+    ctx, pid, _ = ex
+    with ctx.session_factory() as s:
+        c = s.get(Revision, s.query(Slot).filter_by(paper_id=pid, number=1).one().current_revision_id).content
+    def part(label, q):
+        return {"label": label, "question": q, "answer": "An answer", "citations": c["citations"],
+                "rubric": [{"criterion": "Explains it", "marks": 1}], "options": None, "correct_option": None}
+
+    set_content(ctx, pid, 1, parts=[part("(a)", "Define pruning"), part("(b)", "Give one example of pruning")],
+                rubric=[], answer="")
+    with ctx.session_factory.begin() as s:
+        s.query(Slot).filter_by(paper_id=pid, number=1).one().parts = [1, 1]
+    approve(ctx, pid)
+    q = export(ctx, pid, "paper")["sections"][0]["questions"][0]
+    assert [(p["label"], p["marks"]) for p in q["parts"]] == [("(a)", 1), ("(b)", 1)]

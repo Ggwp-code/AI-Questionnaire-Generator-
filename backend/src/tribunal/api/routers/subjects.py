@@ -18,6 +18,15 @@ router = APIRouter(prefix="/api")
 
 class Named(BaseModel, extra="forbid"):
     name: str = Field(min_length=1, max_length=300)
+    course_code: str | None = Field(None, max_length=50)
+
+
+class SubjectPatch(BaseModel, extra="forbid"):
+    course_code: str | None = Field(None, max_length=50)
+
+
+def _code(value: str | None) -> str | None:
+    return (value or "").strip() or None  # a blank code is no code
 
 
 class MemberIn(BaseModel, extra="forbid"):
@@ -31,11 +40,22 @@ def me(user: User = Depends(current_user)) -> dict:
 
 @router.post("/subjects", status_code=201)
 def create_subject(body: Named, user: User = Depends(current_user), session: Session = DB) -> dict:
-    subject = Subject(name=body.name.strip(), owner_id=user.id)
+    subject = Subject(name=body.name.strip(), course_code=_code(body.course_code), owner_id=user.id)
     session.add(subject)
     session.flush()
     session.add(SubjectMember(subject_id=subject.id, user_id=user.id, role="owner"))
-    return {"id": subject.id, "name": subject.name, "role": "owner"}
+    return {"id": subject.id, "name": subject.name, "course_code": subject.course_code, "role": "owner"}
+
+
+@router.patch("/subjects/{sid}")
+def update_subject(sid: str, body: SubjectPatch, user: User = Depends(current_user), session: Session = DB) -> dict:
+    subject = require_member(session, sid, user)
+    mine = session.get(SubjectMember, (sid, user.id))
+    if not (mine is not None and mine.role == "owner") and not user.is_admin:
+        raise Forbidden("only the subject owner can change its details")
+    subject.course_code = _code(body.course_code)
+    return {"id": subject.id, "name": subject.name, "course_code": subject.course_code,
+            "role": mine.role if mine else "admin"}
 
 
 @router.get("/subjects")
@@ -44,7 +64,7 @@ def list_subjects(user: User = Depends(current_user), session: Session = DB) -> 
         select(Subject, SubjectMember.role).join(SubjectMember, SubjectMember.subject_id == Subject.id)
         .where(SubjectMember.user_id == user.id).order_by(Subject.created_at, Subject.id)
     )
-    return [{"id": s.id, "name": s.name, "role": role} for s, role in rows]
+    return [{"id": s.id, "name": s.name, "course_code": s.course_code, "role": role} for s, role in rows]
 
 
 @router.post("/subjects/{sid}/members", status_code=201)

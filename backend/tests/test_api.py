@@ -863,3 +863,33 @@ def test_regenerate_with_settings_stores_them_and_queues_one_job(client, ctx, pa
     assert (s2["question_type"], s2["marks"], s2["difficulty"]) == ("short_answer", 3, "medium")
     with ctx.session_factory() as s:
         assert s.scalar(select(func.count()).select_from(Job).where(Job.kind == "regenerate_slot")) == before + 1
+
+
+def test_subject_course_code(client):
+    r = client.post("/api/subjects", json={"name": "Architecture", "course_code": "21CS71"}, headers=h(A))
+    assert r.status_code == 201 and r.json()["course_code"] == "21CS71"
+    sid = r.json()["id"]
+    assert client.get("/api/subjects", headers=h(A)).json()[0]["course_code"] == "21CS71"
+    assert client.patch(f"/api/subjects/{sid}", json={"course_code": "21CS72"}, headers=h(A)).json()["course_code"] == "21CS72"
+    assert client.patch(f"/api/subjects/{sid}", json={"course_code": "x"}, headers=h(B)).status_code == 404
+    client.post(f"/api/subjects/{sid}/members", json={"email": B}, headers=h(A))
+    assert client.patch(f"/api/subjects/{sid}", json={"course_code": "x"}, headers=h(B)).status_code == 403
+    assert client.patch(f"/api/subjects/{sid}", json={"course_code": "y" * 51}, headers=h(A)).status_code == 422
+
+
+def test_template_duration_and_instructions(client):
+    spec = dict(SPEC, duration_minutes=90, instructions=["Answer all questions", "Use a pen"])
+    assert client.post("/api/templates", json={"name": "Mid", "spec": spec}, headers=h(A)).status_code == 201
+    saved = client.get("/api/templates", headers=h(A)).json()[0]["spec"]
+    assert saved["duration_minutes"] == 90 and saved["instructions"] == ["Answer all questions", "Use a pen"]
+
+
+def test_paper_exam_title(client, ctx, ready):
+    sid, _ = ready
+    tid = client.post(f"/api/subjects/{sid}/topics", json={"title": "Trees"}, headers=h(A)).json()["id"]
+    tpl = client.post("/api/templates", json={"name": "t", "spec": SPEC}, headers=h(A)).json()
+    body = {"subject_id": sid, "template_id": tpl["id"], "topic_ids": [tid], "title": "Test 1",
+            "exam_title": "Mid-semester examination, December 2026"}
+    pid = client.post("/api/papers", json=body, headers=h(A)).json()["paper_id"]
+    assert client.get(f"/api/papers/{pid}", headers=h(A)).json()["exam_title"] == "Mid-semester examination, December 2026"
+    assert client.post("/api/papers", json=dict(body, exam_title="x" * 201), headers=h(A)).status_code == 422

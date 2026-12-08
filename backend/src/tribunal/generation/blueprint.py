@@ -23,6 +23,7 @@ class TemplateSpec(BaseModel, extra="forbid"):
     sections: list[TemplateSection]
     total_marks: PositiveInt
     instructions: list[str] = []
+    duration_minutes: PositiveInt | None = None
 
 
 def paper_total(slots: list[tuple[str, int]], answer_any: dict[str, int | None]) -> int:

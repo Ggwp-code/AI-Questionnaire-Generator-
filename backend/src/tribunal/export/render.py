@@ -40,15 +40,18 @@ def build_export(session: Session, paper, part: Literal["paper", "key"], snapsho
     spec = parse_template_spec(tpl.spec)
     answer_any = {s.title: s.answer_any for s in spec.sections}
     key = part == "key"
+    types = snapshot.config.generation.question_types
     cite = key and snapshot.config.export.include_citations_in_answer_key
     sections: dict[str, dict] = {}
     approvals = []
     for slot, rev in revisions:
         c = rev.content
-        q = {"number": slot.number, "marks": slot.marks, "question": c["question"], "options": c.get("options")}
+        q = {"number": slot.number, "marks": slot.marks, "question": c["question"], "options": c.get("options"),
+             "type_label": types[slot.question_type].label if slot.question_type in types else slot.question_type}
         if c.get("parts"):
-            q["parts"] = [{k: v for k, v in pt.items() if k in ("label", "question", "options")}
-                          for pt in c["parts"]]
+            q["parts"] = [{**{k: v for k, v in pt.items() if k in ("label", "question", "options")},
+                           "marks": (slot.parts or [None] * len(c["parts"]))[i]}
+                          for i, pt in enumerate(c["parts"])]
         if key:
             q["answer"] = c["answer"]
             q["rubric"] = c.get("rubric", [])
@@ -64,7 +67,9 @@ def build_export(session: Session, paper, part: Literal["paper", "key"], snapsho
         sec = sections.setdefault(slot.section, {"title": slot.section, "answer_any": answer_any.get(slot.section),
                                                  "questions": []})
         sec["questions"].append(q)
-    doc = {"paper_id": paper.id, "title": paper.title, "subject": session.get(Subject, paper.subject_id).name,
+    subject = session.get(Subject, paper.subject_id)
+    doc = {"paper_id": paper.id, "title": paper.title, "exam_title": paper.exam_title, "subject": subject.name,
+           "course_code": subject.course_code, "duration_minutes": spec.duration_minutes,
            "template": {"name": tpl.name, "version": tpl.version},
            "total_marks": paper_total([(slot.section, slot.marks) for slot, _ in revisions], answer_any),
            "instructions": spec.instructions, "sections": list(sections.values())}
