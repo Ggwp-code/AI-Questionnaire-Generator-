@@ -2,7 +2,7 @@
 
 export interface User { id: string; email: string; is_admin: boolean }
 
-export interface Subject { id: string; name: string; role: string }
+export interface Subject { id: string; name: string; role: string; course_code?: string | null }
 
 export type DocumentStatus = 'queued' | 'processing' | 'ready' | 'failed';
 
@@ -63,6 +63,7 @@ export interface TemplateSpec {
   sections: TemplateSection[];
   total_marks: number;
   instructions?: string[];
+  duration_minutes?: number;
 }
 
 export interface Template { id: string; name: string; version: number; spec: TemplateSpec }
@@ -184,6 +185,7 @@ export interface Slot {
 export interface Paper {
   id: string;
   title: string;
+  exam_title?: string | null;
   status: string; // queued, running, drafted or failed
   error: string | null;
   subject_id: string;
@@ -204,6 +206,7 @@ export interface PaperInput {
   topic_ids: string[];
   document_ids?: string[] | null;
   title: string;
+  exam_title?: string;
 }
 
 export interface ExportPart {

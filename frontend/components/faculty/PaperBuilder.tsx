@@ -17,6 +17,7 @@ export default function PaperBuilder({ sid, onCreated }: { sid: string; onCreate
   const [topicIds, setTopicIds] = useState<string[]>([]);
   const [bookIds, setBookIds] = useState<string[]>([]);
   const [title, setTitle] = useState('');
+  const [examTitle, setExamTitle] = useState('');
   const [newTemplate, setNewTemplate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | Error | null>(null);
@@ -43,6 +44,7 @@ export default function PaperBuilder({ sid, onCreated }: { sid: string; onCreate
     try {
       const { paper_id } = await createPaper({
         subject_id: sid, template_id: templateId, topic_ids: topicIds, document_ids: bookIds, title: title.trim(),
+        ...(examTitle.trim() ? { exam_title: examTitle.trim() } : {}),
       });
       setError(null);
       onCreated(paper_id);
@@ -60,6 +62,10 @@ export default function PaperBuilder({ sid, onCreated }: { sid: string; onCreate
         <label className="block text-sm text-ink">
           Paper title
           <input value={title} onChange={(e) => setTitle(e.target.value)} className={field} />
+        </label>
+        <label className="block text-sm text-ink">
+          Exam title
+          <input value={examTitle} onChange={(e) => setExamTitle(e.target.value)} placeholder="Mid-semester examination, December 2026" className={`${field} w-full`} />
         </label>
         <label className="block text-sm text-ink">
           Template

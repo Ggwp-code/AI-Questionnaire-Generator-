@@ -8,6 +8,7 @@ vi.mock('../../services/tribunalApi', async (orig) => ({
   addMember: vi.fn(),
   listSubjects: vi.fn(),
   getDashboard: vi.fn(),
+  updateSubject: vi.fn(),
 }));
 // The tabs have their own tests; here a stand-in reports a change the way the real tabs do.
 vi.mock('./LibraryPage', () => ({
@@ -15,7 +16,7 @@ vi.mock('./LibraryPage', () => ({
 }));
 vi.mock('./TopicsPage', () => ({ default: () => <p>Topics content</p> }));
 vi.mock('./PapersPage', () => ({ default: () => <p>Papers content</p> }));
-import { ApiError, addMember, getDashboard, listSubjects } from '../../services/tribunalApi';
+import { ApiError, addMember, getDashboard, listSubjects, updateSubject } from '../../services/tribunalApi';
 import SubjectPage from './SubjectPage';
 
 const dash = (documents: number, subjects = true): Dashboard => ({
@@ -122,5 +123,42 @@ describe('SubjectPage', () => {
     render(<SubjectPage sid="s1" tab="topics" />);
     expect(await screen.findByText('Subjects failed')).toBeTruthy();
     expect(screen.queryByText('Loading subject')).toBeNull();
+  });
+
+  it('shows the course code and lets the owner change it', async () => {
+    vi.mocked(listSubjects).mockResolvedValue([{ id: 's1', name: 'Physics 101', role: 'owner', course_code: '21PH1' }]);
+    vi.mocked(updateSubject).mockResolvedValue({ id: 's1', name: 'Physics 101', role: 'owner', course_code: '21PH2' });
+    render(<SubjectPage sid="s1" tab="topics" />);
+    const box = await screen.findByLabelText('Course code') as HTMLInputElement;
+    expect(box.value).toBe('21PH1');
+    await userEvent.clear(box);
+    await userEvent.type(box, ' 21PH2 ');
+    await userEvent.click(screen.getByRole('button', { name: 'Save course code' }));
+    expect(updateSubject).toHaveBeenCalledWith('s1', { course_code: '21PH2' });
+    expect(await screen.findByText('Course code saved.')).toBeTruthy();
+  });
+
+  it('clears the course code with no value, not an empty string', async () => {
+    vi.mocked(listSubjects).mockResolvedValue([{ id: 's1', name: 'Physics 101', role: 'owner', course_code: '21PH1' }]);
+    vi.mocked(updateSubject).mockResolvedValue({ id: 's1', name: 'Physics 101', role: 'owner', course_code: null });
+    render(<SubjectPage sid="s1" tab="topics" />);
+    await userEvent.clear(await screen.findByLabelText('Course code'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save course code' }));
+    expect(updateSubject).toHaveBeenCalledWith('s1', { course_code: null });
+  });
+
+  it('shows a member the course code as text only', async () => {
+    vi.mocked(listSubjects).mockResolvedValue([{ id: 's1', name: 'Physics 101', role: 'member', course_code: '21PH1' }]);
+    render(<SubjectPage sid="s1" tab="topics" />);
+    expect(await screen.findByText('Course code: 21PH1')).toBeTruthy();
+    expect(screen.queryByLabelText('Course code')).toBeNull();
+  });
+
+  it('shows a refused course code change', async () => {
+    vi.mocked(updateSubject).mockRejectedValue(new ApiError(403, 'forbidden', 'Not the owner', []));
+    render(<SubjectPage sid="s1" tab="topics" />);
+    await userEvent.type(await screen.findByLabelText('Course code'), 'X1');
+    await userEvent.click(screen.getByRole('button', { name: 'Save course code' }));
+    expect(await screen.findByText('Not the owner')).toBeTruthy();
   });
 });

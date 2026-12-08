@@ -94,6 +94,8 @@ export const options = () => json<Options>('/options');
 
 export const listSubjects = () => json<Subject[]>('/subjects');
 export const createSubject = (name: string) => send<Subject>('POST', '/subjects', { name });
+export const updateSubject = (sid: string, patch: { course_code: string | null }) =>
+  send<Subject>('PATCH', `/subjects/${sid}`, patch);
 export const addMember = (sid: string, email: string) =>
   send<{ subject_id: string; email: string }>('POST', `/subjects/${sid}/members`, { email });
 

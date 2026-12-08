@@ -103,4 +103,26 @@ describe('TemplateForm', () => {
     expect(save.disabled).toBe(true);
     expect(createTemplate).toHaveBeenCalledTimes(1);
   });
+
+  it('sends the duration and one instruction per line', async () => {
+    vi.mocked(createTemplate).mockResolvedValue({ id: 't1', name: 'Mid', version: 1, spec: { sections: [], total_marks: 0 } });
+    render(<TemplateForm onCreated={vi.fn()} />);
+    await fill('1', '2');
+    await userEvent.type(screen.getByLabelText('Duration (minutes)'), '90');
+    await userEvent.type(screen.getByLabelText('Instructions (one per line)'), 'Answer all questions.{enter}{enter}  Use a pen.  ');
+    await userEvent.click(screen.getByRole('button', { name: 'Save template' }));
+    const spec = vi.mocked(createTemplate).mock.calls[0][1];
+    expect(spec.duration_minutes).toBe(90);
+    expect(spec.instructions).toEqual(['Answer all questions.', 'Use a pen.']);
+  });
+
+  it('leaves out an empty duration and instructions', async () => {
+    vi.mocked(createTemplate).mockResolvedValue({ id: 't1', name: 'Mid', version: 1, spec: { sections: [], total_marks: 0 } });
+    render(<TemplateForm onCreated={vi.fn()} />);
+    await fill('1', '2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save template' }));
+    const spec = vi.mocked(createTemplate).mock.calls[0][1];
+    expect('duration_minutes' in spec).toBe(false);
+    expect('instructions' in spec).toBe(false);
+  });
 });

@@ -65,4 +65,14 @@ describe('PaperBuilder', () => {
     expect(screen.getByText('section A: parts')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Generate paper' }) as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it('sends the exam title when one is given', async () => {
+    vi.mocked(createPaper).mockResolvedValue({ paper_id: 'p9', job_id: 'j' });
+    render(<PaperBuilder sid="s1" onCreated={vi.fn()} />);
+    await ready();
+    await userEvent.type(screen.getByLabelText('Paper title'), 'Exam 1');
+    await userEvent.type(screen.getByLabelText('Exam title'), '  Mid-semester examination  ');
+    await userEvent.click(screen.getByRole('button', { name: 'Generate paper' }));
+    expect(vi.mocked(createPaper).mock.calls[0][0].exam_title).toBe('Mid-semester examination');
+  });
 });

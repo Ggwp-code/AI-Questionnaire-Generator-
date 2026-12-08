@@ -29,6 +29,8 @@ function partsProblem(r: Row): string | null {
 export default function TemplateForm({ onCreated }: { onCreated: (t: Template) => void }) {
   const [opts, setOpts] = useState<Options | null>(null);
   const [name, setName] = useState('');
+  const [duration, setDuration] = useState('');
+  const [instructions, setInstructions] = useState('');
   const [rows, setRows] = useState<Row[]>([blank()]);
   const [error, setError] = useState<ApiError | Error | null>(null);
 
@@ -61,9 +63,14 @@ export default function TemplateForm({ onCreated }: { onCreated: (t: Template) =
       answer_any: r.answer_any ? Number(r.answer_any) : null,
       parts: r.split ? partList(r) : null,
     }));
+    const lines = instructions.split('\n').map((s) => s.trim()).filter(Boolean);
     setBusy(true);
     try {
-      onCreated(await createTemplate(name.trim(), { sections, total_marks: total }));
+      onCreated(await createTemplate(name.trim(), {
+        sections, total_marks: total,
+        ...(duration ? { duration_minutes: Number(duration) } : {}),
+        ...(lines.length ? { instructions: lines } : {}),
+      }));
       setError(null);
     } catch (err) {
       setError(err as Error);
@@ -88,6 +95,14 @@ export default function TemplateForm({ onCreated }: { onCreated: (t: Template) =
       <label className="block text-sm text-ink">
         Template name
         <input value={name} onChange={(e) => setName(e.target.value)} className={field} />
+      </label>
+      <label className="block text-sm text-ink">
+        Duration (minutes)
+        <input type="number" min={1} value={duration} onChange={(e) => setDuration(e.target.value)} className={`${field} w-24`} />
+      </label>
+      <label className="block text-sm text-ink">
+        Instructions (one per line)
+        <textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} className={`${field} w-full`} />
       </label>
       {rows.map((r, i) => {
         const problem = partsProblem(r);
