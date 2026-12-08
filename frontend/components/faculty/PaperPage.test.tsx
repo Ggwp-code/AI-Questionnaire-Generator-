@@ -140,6 +140,16 @@ describe('PaperPage', () => {
     expect(regenerateSlot).toHaveBeenCalledWith('p1', 1);
   });
 
+  it('lists MCQ options plainly and names the correct one with the answer, not in the question', async () => {
+    const mcq = content({ options: ['Write update', 'Write invalidate'], correct_option: 1 });
+    vi.mocked(getPaper).mockResolvedValue(paper([slot({ question_type: 'mcq', revision: rev({ content: mcq }) })]));
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
+    const items = (await screen.findAllByRole('listitem')).map((li) => li.textContent);
+    expect(items).toContain('Write invalidate');
+    expect(screen.queryByText(/\(correct\)/)).toBeNull();
+    expect(screen.getByText('B. Write invalidate')).toBeTruthy();
+  });
+
   it('edits an MCQ and sends options and correct_option without verification', async () => {
     const mcq = content({ options: ['a', 'b'], correct_option: 0, verification: { status: 'pass', detail: 'ok' } });
     vi.mocked(getPaper).mockResolvedValue(paper([slot({ question_type: 'mcq', revision: rev({ content: mcq }) })]));

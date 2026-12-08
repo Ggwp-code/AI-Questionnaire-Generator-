@@ -17,8 +17,11 @@ function Body({ c, slot, scope }: { c: { question: string; answer: string; rubri
       <p className="whitespace-pre-wrap">{c.question}</p>
       {c.options && (
         <ol className="list-[upper-alpha] pl-6">
-          {c.options.map((o, i) => <li key={i}>{o}{c.correct_option === i ? ' (correct)' : ''}</li>)}
+          {c.options.map((o, i) => <li key={i}>{o}</li>)}
         </ol>
+      )}
+      {c.options && c.correct_option != null && c.options[c.correct_option] != null && (
+        <p><strong>Correct option:</strong> {`${String.fromCharCode(65 + c.correct_option)}. ${c.options[c.correct_option]}`}</p>
       )}
       {c.answer && <p><strong>Answer:</strong> {c.answer}</p>}
       {c.rubric.length > 0 && (
