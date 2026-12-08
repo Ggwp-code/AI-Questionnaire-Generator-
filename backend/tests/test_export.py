@@ -440,6 +440,7 @@ def test_pdf_answer_key_shows_answers_and_rubrics(cfg):
 
 
 def test_pdf_keeps_devanagari_in_a_table_cell(cfg):
+    # The Devanagari font is the regular font here: configured fallback fonts are never registered (pre-existing, reported).
     font = Path("/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf")
     if not font.exists():
         pytest.skip("Devanagari font not installed")
@@ -447,3 +448,25 @@ def test_pdf_keeps_devanagari_in_a_table_cell(cfg):
     doc["sections"][0]["questions"][0]["question"] = "वृक्ष क्या है?"
     text = " ".join(_pdf_text(render(doc, cfg, font)))
     assert "वृ" in text
+
+
+def test_pdf_answer_key_with_an_answer_longer_than_a_page(cfg):
+    doc = _layout_doc()
+    q = doc["sections"][0]["questions"][0]
+    q.update(question=("A very long question stem. " * 400) + "STEMEND",
+             answer=("The model answer goes on at length. " * 150) + "ANSWEREND",
+             rubric=[{"criterion": "Covers the idea", "marks": 2}])
+    text = " ".join(_pdf_text(render(doc, cfg)))
+    assert "STEMEND" in text and "ANSWEREND" in text and "Covers the idea (2)" in text
+
+
+def test_pdf_header_details_wrap_inside_the_page(cfg):
+    import pypdfium2 as pdfium
+
+    doc = _layout_doc(subject="Advanced Computer Architecture and Parallel Processing for Engineers",
+                      title="Unit test on caches " * 25)
+    page = pdfium.PdfDocument(render(doc, cfg))[0]
+    tp = page.get_textpage()
+    right = max(tp.get_charbox(i)[2] for i in range(tp.count_chars()))
+    assert right <= page.get_width() - cfg.export.pdf_margin_mm * 72 / 25.4 + 1
+    assert "Course code: 21CS71" in " ".join(_pdf_text(render(doc, cfg)))

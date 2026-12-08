@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Literal
 
 from fpdf import FPDF, FontFace
-from fpdf.enums import TableHeadingsDisplay
+from fpdf.enums import CellBordersLayout as Borders
+from fpdf.enums import MethodReturnValue, TableHeadingsDisplay
 from sqlalchemy.orm import Session
 
 from tribunal.db.models import Document, PaperTemplate, Passage, Subject, User
@@ -127,12 +128,14 @@ def render_pdf(doc: dict, *, font_regular: Path | None, font_bold: Path | None, 
     if doc.get("duration_minutes"):
         details.append(f"Duration: {doc['duration_minutes']} minutes")
     details.append(f"Maximum marks: {doc['total_marks']:g}")
-    for i in range(0, len(details), 2):
-        pdf.set_font(family, "", size)
-        pair = details[i:i + 2]
-        half = (pdf.w - pdf.l_margin - pdf.r_margin) / 2
-        pdf.cell(half, size * 0.55, pair[0])
-        pdf.cell(half, size * 0.55, pair[1] if len(pair) > 1 else "", align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font(family, "", size)
+    # a borderless two-column table, so a long name wraps instead of running into its neighbour
+    with pdf.table(col_widths=(50, 50), text_align=("LEFT", "RIGHT"), borders_layout="NONE", first_row_as_headings=False,
+                   line_height=size * 0.55, padding=0, gutter_width=4) as grid:
+        for i in range(0, len(details), 2):
+            row = grid.row()
+            for d in (details[i:i + 2] + [""])[:2]:
+                row.cell(d)
     if doc["instructions"]:
         pdf.ln(size * 0.2)
         line("Instructions:", "B")
@@ -153,28 +156,39 @@ def render_pdf(doc: dict, *, font_regular: Path | None, font_bold: Path | None, 
         out += [f"Source: {c['document']} p.{c['page']}" for c in unit.get("citations", [])]
         return out
 
+    widths, pad, lh = (8, 64, 10, 18), 1.5, size * 0.5
+    max_lines = max(5, int(pdf.eph * 0.25 / lh))
+
+    def rows(table, number: str, text: str, marks: str, type_label: str):
+        # fpdf2 cannot split a row across pages, so long text goes on continuation rows drawn without a ruled line
+        # between them; quarter-page pieces keep a page from being left mostly empty
+        pdf.set_font(family, "", size)
+        lines = pdf.multi_cell(pdf.epw * widths[1] / 100, lh, text, padding=pad, dry_run=True,
+                               output=MethodReturnValue.LINES)
+        starts = range(0, max(len(lines), 1), max_lines)
+        for i in starts:
+            row = table.row()
+            edge = Borders.LEFT | Borders.RIGHT | (Borders.TOP if i == 0 else 0) | (Borders.BOTTOM if i == starts[-1] else 0)
+            chunk = "\n".join(lines[i:i + max_lines])
+            for c in ((number, chunk, marks, type_label) if i == 0 else ("", chunk, "", "")):
+                row.cell(c, v_align="TOP", border=edge)
+
     # One table per section: No. | question | Marks | Type, the heading row repeated on every page.
     for sec in doc["sections"]:
         pdf.ln(size * 0.4)
         any_note = f" (answer any {sec['answer_any']})" if sec["answer_any"] else ""
         pdf.set_font(family, "", size)
-        with pdf.table(col_widths=(8, 64, 10, 18), text_align=("CENTER", "LEFT", "CENTER", "CENTER"),
-                       line_height=size * 0.5, padding=1.5, repeat_headings=TableHeadingsDisplay.ON_TOP_OF_EVERY_PAGE,
+        with pdf.table(col_widths=widths, text_align=("CENTER", "LEFT", "CENTER", "CENTER"),
+                       line_height=lh, padding=pad, repeat_headings=TableHeadingsDisplay.ON_TOP_OF_EVERY_PAGE,
                        headings_style=FontFace(emphasis="BOLD")) as table:
             head = table.row()
             for heading in ("No.", sec["title"] + any_note, "Marks", "Type"):
                 head.cell(heading)
             for q in sec["questions"]:
-                row = table.row()
-                row.cell(str(q["number"]))
-                row.cell("\n".join([q["question"], *options(q["options"]), *key_lines(q)]))
-                row.cell(f"{q['marks']:g}")
-                row.cell(q.get("type_label", ""))
+                rows(table, str(q["number"]), "\n".join([q["question"], *options(q["options"]), *key_lines(q)]),
+                     f"{q['marks']:g}", q.get("type_label", ""))
                 for pt in q.get("parts", []):
-                    prow = table.row()
-                    prow.cell("")
-                    prow.cell("\n".join([f"{label(pt['label'])} {pt['question']}", *options(pt.get("options")),
-                                          *key_lines(pt)]))
-                    prow.cell(f"{pt['marks']:g}" if pt.get("marks") is not None else "")
-                    prow.cell("")
+                    rows(table, "", "\n".join([f"{label(pt['label'])} {pt['question']}", *options(pt.get("options")),
+                                                *key_lines(pt)]),
+                         f"{pt['marks']:g}" if pt.get("marks") is not None else "", "")
     return bytes(pdf.output())

@@ -68,6 +68,8 @@ def expand_blueprint(spec: TemplateSpec, topic_ids: list[str], cfg: RuntimeConfi
             problems.append(f"sections[{i}].bloom '{s.bloom}' is not a configured Bloom level")
         if s.difficulty not in diffs:
             problems.append(f"sections[{i}].difficulty '{s.difficulty}' is not a configured difficulty level")
+        if s.title in [x.title for x in spec.sections[:i]]:  # totals and the export group questions by title
+            problems.append(f"sections[{i}].title '{s.title}' repeats an earlier section's title")
         if s.answer_any is not None and s.answer_any > s.count:
             problems.append(f"sections[{i}].answer_any {s.answer_any} exceeds count {s.count}")
         if s.parts is not None and sum(s.parts) != s.marks_each:

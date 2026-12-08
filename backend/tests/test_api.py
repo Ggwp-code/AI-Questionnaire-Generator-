@@ -893,3 +893,39 @@ def test_paper_exam_title(client, ctx, ready):
     pid = client.post("/api/papers", json=body, headers=h(A)).json()["paper_id"]
     assert client.get(f"/api/papers/{pid}", headers=h(A)).json()["exam_title"] == "Mid-semester examination, December 2026"
     assert client.post("/api/papers", json=dict(body, exam_title="x" * 201), headers=h(A)).status_code == 422
+
+
+def test_settings_marks_have_an_upper_bound(client, paper):
+    content = _slot_json(client, paper)["revision"]["content"]
+    r = client.put(f"/api/papers/{paper}/slots/1", json={"content": content, "settings": _settings(marks=3_000_000_000)},
+                   headers=h(A))
+    assert r.status_code == 422
+    r = client.post(f"/api/papers/{paper}/slots/2/regenerate", json={"settings": _settings(marks=1001)}, headers=h(A))
+    assert r.status_code == 422
+
+
+def test_leaving_a_choice_type_drops_the_options(client, paper):
+    content = _slot_json(client, paper)["revision"]["content"]
+    assert client.put(f"/api/papers/{paper}/slots/1", json={"content": _mcq(content, 4), "settings": _settings()},
+                      headers=h(A)).status_code == 200
+    mcq = _slot_json(client, paper)["revision"]["content"]
+    r = client.put(f"/api/papers/{paper}/slots/1",
+                   json={"content": dict(mcq, rubric=[{"criterion": "Names it", "marks": 4}]),
+                         "settings": _settings(question_type="short_answer", marks=4)}, headers=h(A))
+    assert r.status_code == 200
+    saved = _slot_json(client, paper)["revision"]["content"]
+    assert saved["options"] is None and saved["correct_option"] is None
+
+
+def test_subject_patch_needs_the_course_code_field(client):
+    sid = client.post("/api/subjects", json={"name": "Architecture", "course_code": "21CS71"}, headers=h(A)).json()["id"]
+    assert client.patch(f"/api/subjects/{sid}", json={}, headers=h(A)).status_code == 422
+    assert client.get("/api/subjects", headers=h(A)).json()[0]["course_code"] == "21CS71"
+    assert client.patch(f"/api/subjects/{sid}", json={"course_code": None}, headers=h(A)).json()["course_code"] is None
+
+
+def test_template_refuses_repeated_section_titles(client):
+    sec = SPEC["sections"][0]
+    spec = {"sections": [sec, dict(sec)], "total_marks": SPEC["total_marks"] * 2}
+    r = client.post("/api/templates", json={"name": "t", "spec": spec}, headers=h(A))
+    assert r.status_code == 422 and any("title" in d for d in r.json()["error"]["details"])

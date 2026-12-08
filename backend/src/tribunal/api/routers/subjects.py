@@ -22,7 +22,7 @@ class Named(BaseModel, extra="forbid"):
 
 
 class SubjectPatch(BaseModel, extra="forbid"):
-    course_code: str | None = Field(None, max_length=50)
+    course_code: str | None = Field(max_length=50)  # required: null clears it, a missing field is refused
 
 
 def _code(value: str | None) -> str | None:

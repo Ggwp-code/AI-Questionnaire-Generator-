@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, PositiveInt, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,7 @@ from tribunal.db.types import utcnow
 from tribunal.errors import Conflict, NotFound, ValidationFailed
 from tribunal.export.render import build_export, render_pdf
 from tribunal.generation.blueprint import expand_blueprint, paper_total, parse_template_spec
+from tribunal.generation.checks import CHOICE_TYPES
 from tribunal.generation.draft import Draft, check_draft
 from tribunal.generation.verification import COMPUTATIONAL_TYPES
 from tribunal.jobs.queue import enqueue
@@ -50,11 +51,14 @@ class PaperIn(BaseModel, extra="forbid"):
     exam_title: str | None = Field(None, max_length=200)
 
 
+Marks = Annotated[int, Field(gt=0, le=1000)]  # bounded so a typo is a 422, not an integer overflow
+
+
 class SettingsIn(BaseModel, extra="forbid"):
     question_type: str
     difficulty: str
-    marks: PositiveInt | None = None
-    parts: list[PositiveInt] | None = None  # marks per part, for a question with parts
+    marks: Marks | None = None
+    parts: list[Marks] | None = None  # marks per part, for a question with parts
 
 
 class EditIn(BaseModel, extra="forbid"):
@@ -269,7 +273,11 @@ def edit_slot(pid: str, n: int, body: EditIn, user: User = Depends(current_user)
     if problems:
         raise ValidationFailed("Draft is invalid", details=problems)
     number = (session.scalar(select(func.max(Revision.number)).where(Revision.slot_id == slot.id)) or 0) + 1
-    rev = Revision(slot_id=slot.id, number=number, author="faculty", content=draft.model_dump(), created_by=user.id)
+    saved = draft.model_dump()
+    if question_type not in CHOICE_TYPES:  # options left from an earlier choice type would still print
+        for unit in [saved, *(saved.get("parts") or [])]:
+            unit["options"] = unit["correct_option"] = None
+    rev = Revision(slot_id=slot.id, number=number, author="faculty", content=saved, created_by=user.id)
     session.add(rev)
     session.flush()
     slot.current_revision_id = rev.id

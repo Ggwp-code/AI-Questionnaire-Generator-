@@ -65,6 +65,11 @@ describe('PaperPage', () => {
     expect(screen.getAllByText('Long answer').length).toBeGreaterThan(0);
   });
 
+  it("shows the paper's total marks", async () => {
+    vi.mocked(getPaper).mockResolvedValue(paper([slot()], { total_marks: 7 }));
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
+    expect(await screen.findByText('7 marks')).toBeTruthy();
+  });
   it('shows an evidence-gap slot with its detail, the hint and only Regenerate', async () => {
     vi.mocked(getPaper).mockResolvedValue(paper([slot({ status: 'evidence_gap', status_detail: 'No passages found', revision: null, citations: [] })]));
     render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
