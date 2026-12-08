@@ -1,7 +1,7 @@
 import pytest
 
 from tribunal.errors import ValidationFailed
-from tribunal.generation.blueprint import expand_blueprint, parse_template_spec
+from tribunal.generation.blueprint import expand_blueprint, paper_total, parse_template_spec
 
 SEC = {"title": "A", "question_type": "short_answer", "count": 3, "marks_each": 2,
        "bloom": "understand", "difficulty": "medium"}
@@ -56,3 +56,9 @@ def test_parts_must_sum_to_marks(cfg):
     with pytest.raises(ValidationFailed) as ei:
         expand_blueprint(parse_template_spec({"sections": [{**SEC, "parts": [1, 2]}], "total_marks": 6}), ["t"], cfg)
     assert "sections[0].parts sum to 3, expected marks_each 2" in ei.value.details
+
+
+def test_paper_total_counts_the_best_answer_any_questions():
+    slots = [("A", 2), ("A", 2), ("B", 5), ("B", 3), ("B", 4)]
+    assert paper_total(slots, {"A": None, "B": None}) == 16
+    assert paper_total(slots, {"A": None, "B": 2}) == 13  # 2 + 2 + the two highest in B (5 + 4)

@@ -25,6 +25,14 @@ class TemplateSpec(BaseModel, extra="forbid"):
     instructions: list[str] = []
 
 
+def paper_total(slots: list[tuple[str, int]], answer_any: dict[str, int | None]) -> int:
+    """A paper's total marks from its (section, marks) questions; an answer-any-k section counts its k highest."""
+    by_section: dict[str, list[int]] = {}
+    for section, marks in slots:
+        by_section.setdefault(section, []).append(marks)
+    return sum(sum(sorted(m, reverse=True)[: answer_any.get(section) or len(m)]) for section, m in by_section.items())
+
+
 @dataclass
 class SlotSpec:
     number: int

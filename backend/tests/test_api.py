@@ -6,7 +6,7 @@ import pytest
 from conftest import DECK_PAGES, with_outliner
 from fastapi.testclient import TestClient
 from pdf_fixtures import digital_pdf
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from tribunal.api.app import create_app
 from tribunal.db.models import ConfigSnapshotRow, Document, Job, Page, Paper, Passage, Slot
@@ -786,3 +786,80 @@ def test_page_route_frees_its_database_connection_before_rendering(client, ctx, 
     monkeypatch.setattr(documents, "RENDERER", Probe())
     assert client.get(f"/api/documents/{did}/pages/1", headers=h(A)).status_code == 200
     assert seen == [0]
+
+
+def _slot_json(client, paper, n=1):
+    return client.get(f"/api/papers/{paper}", headers=h(A)).json()["slots"][n - 1]
+
+
+def _mcq(content, marks):
+    return dict(content, options=["Pruning", "Bagging", "Boosting", "Stacking"], correct_option=0, answer="Pruning",
+                rubric=[{"criterion": "Chooses pruning", "marks": marks}])
+
+
+def _settings(question_type="mcq", difficulty="hard", **kw):
+    return {"question_type": question_type, "difficulty": difficulty, **({"marks": 4} if not kw else kw)}
+
+
+def test_edit_changes_type_marks_and_difficulty(client, paper):
+    content = _slot_json(client, paper)["revision"]["content"]
+    r = client.put(f"/api/papers/{paper}/slots/1", json={"content": _mcq(content, 4), "settings": _settings()}, headers=h(A))
+    assert r.status_code == 200
+    s = _slot_json(client, paper)
+    assert (s["question_type"], s["marks"], s["difficulty"], s["revision"]["author"]) == ("mcq", 4, "hard", "faculty")
+    assert client.get(f"/api/papers/{paper}", headers=h(A)).json()["total_marks"] == 8  # 4 + 2 + 2
+
+
+def test_edit_refuses_content_that_does_not_fit_the_new_settings(client, paper):
+    before = _slot_json(client, paper)
+    r = client.put(f"/api/papers/{paper}/slots/1", json={"content": before["revision"]["content"], "settings": _settings()},
+                   headers=h(A))
+    assert r.status_code == 422 and any("option" in d for d in r.json()["error"]["details"])
+    after = _slot_json(client, paper)
+    assert (after["question_type"], after["marks"], after["difficulty"], after["revision"]["id"]) == (
+        before["question_type"], before["marks"], before["difficulty"], before["revision"]["id"])
+
+
+def test_edit_refuses_unknown_settings(client, paper):
+    content = _slot_json(client, paper)["revision"]["content"]
+    for settings in (_settings(question_type="essay"), _settings(difficulty="extreme"), _settings(marks=0)):
+        r = client.put(f"/api/papers/{paper}/slots/1", json={"content": content, "settings": settings}, headers=h(A))
+        assert r.status_code == 422, settings
+
+
+def test_parts_question_settings_keep_the_part_count(client, ctx, paper):
+    with ctx.session_factory.begin() as s:
+        s.scalars(select(Slot).where(Slot.paper_id == paper, Slot.number == 1)).one().parts = [1, 1]
+    content = _slot_json(client, paper)["revision"]["content"]
+    for settings in (_settings(question_type="short_answer", marks=2), _settings(question_type="short_answer", parts=[1, 1, 1])):
+        r = client.put(f"/api/papers/{paper}/slots/1", json={"content": content, "settings": settings}, headers=h(A))
+        assert r.status_code == 422, settings
+    assert _slot_json(client, paper)["parts"] == [1, 1]
+
+
+def test_a_computational_type_after_an_edit_needs_review(client, paper):
+    content = dict(_slot_json(client, paper)["revision"]["content"], answer="42",
+                   rubric=[{"criterion": "Correct value", "marks": 2}])
+    r = client.put(f"/api/papers/{paper}/slots/1", json={"content": content,
+                   "settings": _settings(question_type="numerical", difficulty="easy", marks=2)}, headers=h(A))
+    assert r.status_code == 200 and _slot_json(client, paper)["status"] == "needs_review"
+
+
+def test_settings_are_refused_while_the_question_is_generating(client, ctx, paper):
+    with ctx.session_factory.begin() as s:
+        s.scalars(select(Slot).where(Slot.paper_id == paper, Slot.number == 1)).one().status = "running"
+    content = _slot_json(client, paper)["revision"]["content"]
+    r = client.put(f"/api/papers/{paper}/slots/1", json={"content": _mcq(content, 4), "settings": _settings()}, headers=h(A))
+    assert r.status_code == 409 and _slot_json(client, paper)["question_type"] == "short_answer"
+
+
+def test_regenerate_with_settings_stores_them_and_queues_one_job(client, ctx, paper):
+    with ctx.session_factory() as s:
+        before = s.scalar(select(func.count()).select_from(Job).where(Job.kind == "regenerate_slot"))
+    r = client.post(f"/api/papers/{paper}/slots/2/regenerate",
+                    json={"settings": _settings(question_type="short_answer", difficulty="medium", marks=3)}, headers=h(A))
+    assert r.status_code == 202
+    s2 = _slot_json(client, paper, 2)
+    assert (s2["question_type"], s2["marks"], s2["difficulty"]) == ("short_answer", 3, "medium")
+    with ctx.session_factory() as s:
+        assert s.scalar(select(func.count()).select_from(Job).where(Job.kind == "regenerate_slot")) == before + 1

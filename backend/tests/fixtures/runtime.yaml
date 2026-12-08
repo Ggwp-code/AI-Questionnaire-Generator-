@@ -61,6 +61,8 @@ ingestion:
 generation:
   question_types:
     short_answer: {label: "Short answer", enabled: true}
+    mcq: {label: "Multiple choice", enabled: true}
+    numerical: {label: "Numerical", enabled: true}
   bloom_levels:
     - {key: remember, label: Remember, description: Recall facts from the source}
     - {key: understand, label: Understand, description: Explain ideas in own words}

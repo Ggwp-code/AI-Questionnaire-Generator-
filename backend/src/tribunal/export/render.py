@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from tribunal.db.models import Document, PaperTemplate, Passage, Subject, User
 from tribunal.errors import ValidationFailed
 from tribunal.export.checks import ExportBlocked, current_revisions, export_problems
-from tribunal.generation.blueprint import parse_template_spec
+from tribunal.generation.blueprint import paper_total, parse_template_spec
 from tribunal.runtime_config import ConfigSnapshot, ExportConfig
 from tribunal.textpolicy import TextPolicy
 
@@ -65,7 +65,8 @@ def build_export(session: Session, paper, part: Literal["paper", "key"], snapsho
                                                  "questions": []})
         sec["questions"].append(q)
     doc = {"paper_id": paper.id, "title": paper.title, "subject": session.get(Subject, paper.subject_id).name,
-           "template": {"name": tpl.name, "version": tpl.version}, "total_marks": spec.total_marks,
+           "template": {"name": tpl.name, "version": tpl.version},
+           "total_marks": paper_total([(slot.section, slot.marks) for slot, _ in revisions], answer_any),
            "instructions": spec.instructions, "sections": list(sections.values())}
     if key:
         doc["approvals"] = approvals

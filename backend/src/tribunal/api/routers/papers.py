@@ -7,7 +7,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, PositiveInt, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -28,7 +28,7 @@ from tribunal.db.models import (
 from tribunal.db.types import utcnow
 from tribunal.errors import Conflict, NotFound, ValidationFailed
 from tribunal.export.render import build_export, render_pdf
-from tribunal.generation.blueprint import expand_blueprint, parse_template_spec
+from tribunal.generation.blueprint import expand_blueprint, paper_total, parse_template_spec
 from tribunal.generation.draft import Draft, check_draft
 from tribunal.generation.verification import COMPUTATIONAL_TYPES
 from tribunal.jobs.queue import enqueue
@@ -49,8 +49,40 @@ class PaperIn(BaseModel, extra="forbid"):
     title: str = Field(min_length=1, max_length=500)
 
 
+class SettingsIn(BaseModel, extra="forbid"):
+    question_type: str
+    difficulty: str
+    marks: PositiveInt | None = None
+    parts: list[PositiveInt] | None = None  # marks per part, for a question with parts
+
+
 class EditIn(BaseModel, extra="forbid"):
     content: dict
+    settings: SettingsIn | None = None
+
+
+class RegenerateIn(BaseModel, extra="forbid"):
+    settings: SettingsIn | None = None
+
+
+def _checked_settings(slot: Slot, settings: SettingsIn, cfg) -> tuple[str, int, list[int] | None, str]:
+    """New (question_type, marks, parts, difficulty) for a slot, or ValidationFailed listing every problem."""
+    problems = []
+    if settings.question_type not in cfg.question_type_keys():
+        problems.append(f"unknown question type '{settings.question_type}'")
+    if settings.difficulty not in cfg.difficulty_keys():
+        problems.append(f"unknown difficulty '{settings.difficulty}'")
+    if slot.parts:
+        if settings.parts is None or settings.marks is not None:
+            problems.append("this question has parts: give marks per part, not one mark")
+        elif len(settings.parts) != len(slot.parts):
+            problems.append(f"this question has {len(slot.parts)} parts, not {len(settings.parts)}")
+    elif settings.marks is None or settings.parts is not None:
+        problems.append("this question has no parts: give its marks")
+    if problems:
+        raise ValidationFailed("Settings are invalid", details=problems)
+    parts = list(settings.parts) if slot.parts else None
+    return settings.question_type, sum(parts) if parts else settings.marks, parts, settings.difficulty
 
 
 class ApproveIn(BaseModel, extra="forbid"):
@@ -158,13 +190,16 @@ def get_paper(pid: str, user: User = Depends(current_user), session: Session = D
                   "url": page_url(passages[c].document_id, passages[c].page_number)}
                  for c in (rev.content.get("citations", []) if rev else []) if c in passages]
         out.append({"id": s.id, "number": s.number, "section": s.section, "question_type": s.question_type,
-                    "marks": s.marks, "topic_title": s.topic_title, "status": s.status,
+                    "marks": s.marks, "parts": s.parts, "difficulty": s.difficulty,
+                    "topic_title": s.topic_title, "status": s.status,
                     "status_detail": s.status_detail, "revision": _rev_json(rev) if rev else None,
                     "citations": cites})
     return {"id": paper.id, "title": paper.title, "status": paper.status, "error": paper.error,
             "subject_id": paper.subject_id, "template": {"id": tpl.id, "name": tpl.name, "version": tpl.version},
             "config_snapshot_id": paper.config_snapshot_id, "document_ids": paper.document_ids,
             "tokens_used": paper.tokens_used,
+            "total_marks": paper_total([(s.section, s.marks) for s in slots],
+                                       {x.title: x.answer_any for x in parse_template_spec(tpl.spec).sections}),
             # Clocks start when the request was accepted, so queue wait counts. First question: the first
             # slot drafted or needing review (after review). Total: every slot has a visible outcome.
             "timings": {"first_question_seconds": _seconds(paper.created_at, paper.first_question_at),
@@ -173,12 +208,15 @@ def get_paper(pid: str, user: User = Depends(current_user), session: Session = D
 
 
 @router.post("/papers/{pid}/slots/{n}/regenerate", status_code=202)
-def regenerate(pid: str, n: int, user: User = Depends(current_user), session: Session = DB,
-               ctx: AppContext = Depends(get_ctx)) -> dict:
+def regenerate(pid: str, n: int, body: RegenerateIn | None = None, user: User = Depends(current_user),
+               session: Session = DB, ctx: AppContext = Depends(get_ctx)) -> dict:
     paper = load_paper(session, user, pid)
     slot = _slot(session, paper, n)
     if slot.status in ("pending", "running"):
         raise Conflict("the slot is already being generated")
+    if body and body.settings:
+        cfg = ctx.snapshot_for(paper.config_snapshot_id).config
+        slot.question_type, slot.marks, slot.parts, slot.difficulty = _checked_settings(slot, body.settings, cfg)
     rev = session.get(Revision, slot.current_revision_id) if slot.current_revision_id else None
     if rev is not None:
         rev.approved_by = rev.approved_at = None
@@ -219,10 +257,13 @@ def edit_slot(pid: str, n: int, body: EditIn, user: User = Depends(current_user)
         .where(Document.id.in_(paper.document_ids), Passage.extraction_version == Document.extraction_version)))
     if current:
         allowed |= {c for u in [current.content, *(current.content.get("parts") or [])] for c in u.get("citations", [])}
+    settings = (slot.question_type, slot.marks, slot.parts, slot.difficulty) if body.settings is None \
+        else _checked_settings(slot, body.settings, snap.config)
+    question_type, marks, parts, _ = settings
     problems = check_draft(
-        draft, marks=slot.marks, question_type=slot.question_type, passage_ids=allowed,
+        draft, marks=marks, question_type=question_type, passage_ids=allowed,
         placeholder_patterns=g.placeholder_patterns, mcq_option_count=g.mcq_option_count,
-        parts=slot.parts)
+        parts=parts)
     if problems:
         raise ValidationFailed("Draft is invalid", details=problems)
     number = (session.scalar(select(func.max(Revision.number)).where(Revision.slot_id == slot.id)) or 0) + 1
@@ -230,6 +271,7 @@ def edit_slot(pid: str, n: int, body: EditIn, user: User = Depends(current_user)
     session.add(rev)
     session.flush()
     slot.current_revision_id = rev.id
+    slot.question_type, slot.marks, slot.parts, slot.difficulty = settings  # saved only with fitting content
     if slot.question_type in COMPUTATIONAL_TYPES:
         slot.status = "needs_review"
         slot.status_detail = "Faculty edit requires an independent check of the revised answer."
