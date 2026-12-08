@@ -1,6 +1,6 @@
 # Changing a question's type, marks and difficulty
 
-Status: draft for the instructor's approval (2026-12-08).
+Status: approved by the instructor on 2026-12-08.
 
 ## Why
 
