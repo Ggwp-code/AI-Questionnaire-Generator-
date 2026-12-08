@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { ApiError, editSlot } from '../../services/tribunalApi';
-import type { DraftPart, Paper, RevisionContent, RubricItem, Slot } from '../../services/tribunalTypes';
+import { ApiError, editSlot, regenerateSlot } from '../../services/tribunalApi';
+import type { Choice, DraftPart, Paper, QuestionSettings, RevisionContent, RubricItem, Slot } from '../../services/tribunalTypes';
 import ErrorNotice from './ErrorNotice';
 
 interface Block { question: string; answer: string; rubric: RubricItem[]; options: string[] | null; correct: number | null }
@@ -66,8 +66,13 @@ function BlockEditor({ block, onChange, prefix, group, stemOnly, errors }: {
   );
 }
 
-export default function SlotEditor({ paper, slot, onSaved, onCancel }: {
-  paper: Paper; slot: Slot; onSaved: () => void; onCancel?: () => void;
+const CHOICE_TYPES = ['mcq', 'computational_mcq'];
+const withChoices = (b: Block, choice: boolean): Block =>
+  (choice ? { ...b, options: b.options ?? ['', '', '', ''], correct: b.correct ?? 0 } : { ...b, options: null, correct: null });
+const rubricTotal = (r: RubricItem[]) => r.reduce((sum, x) => sum + (Number(x.marks) || 0), 0);
+
+export default function SlotEditor({ paper, slot, onSaved, onCancel, types = [], difficulties = [] }: {
+  paper: Paper; slot: Slot; onSaved: () => void; onCancel?: () => void; types?: Choice[]; difficulties?: Choice[];
 }) {
   const current = slot.revision!.content;
   const [top, setTop] = useState<Block>(toBlock(current));
@@ -75,6 +80,28 @@ export default function SlotEditor({ paper, slot, onSaved, onCancel }: {
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [saving, setSaving] = useState(false);
   const hasParts = !!current.parts?.length;
+  const [questionType, setQuestionType] = useState(slot.question_type);
+  const [difficulty, setDifficulty] = useState(slot.difficulty);
+  const [marks, setMarks] = useState(String(slot.marks));
+  const [partMarks, setPartMarks] = useState((slot.parts ?? []).map(String));
+
+  const settings: QuestionSettings = { question_type: questionType, difficulty,
+    ...(hasParts ? { parts: partMarks.map(Number) } : { marks: Number(marks) }) };
+  const changed = questionType !== slot.question_type || difficulty !== slot.difficulty
+    || (hasParts ? partMarks.join() !== (slot.parts ?? []).join() : Number(marks) !== slot.marks);
+  const changeType = (next: string) => {
+    const choice = CHOICE_TYPES.includes(next);
+    if (choice !== CHOICE_TYPES.includes(questionType)) { // the content's shape follows the type
+      if (hasParts) setParts((ps) => ps.map((b) => withChoices(b, choice)));
+      else setTop((b) => withChoices(b, choice));
+    }
+    setQuestionType(next);
+  };
+  const regenerate = () => {
+    setSaving(true);
+    setError(null);
+    regenerateSlot(paper.id, slot.number, settings).then(onSaved, (e) => { setError(e); setSaving(false); });
+  };
 
   const save = () => {
     setSaving(true);
@@ -95,7 +122,7 @@ export default function SlotEditor({ paper, slot, onSaved, onCancel }: {
         })),
       }),
     };
-    editSlot(paper.id, slot.number, content).then(onSaved, (e) => { setError(e); setSaving(false); });
+    editSlot(paper.id, slot.number, content, changed ? settings : undefined).then(onSaved, (e) => { setError(e); setSaving(false); });
   };
 
   const details = error && 'details' in error ? (error as ApiError).details : [];
@@ -107,17 +134,49 @@ export default function SlotEditor({ paper, slot, onSaved, onCancel }: {
   return (
     <div className="space-y-3 rounded-xl border border-warm-border p-3">
       <ErrorNotice error={shown} />
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="text-sm">
+          <label htmlFor={`${slot.id}-type`} className="block">Type</label>
+          <select id={`${slot.id}-type`} value={questionType} onChange={(e) => changeType(e.target.value)} className={field}>
+            {(types.some((t) => t.key === questionType) ? types : [{ key: questionType, label: questionType }, ...types])
+              .map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+          </select>
+        </div>
+        <div className="text-sm">
+          <label htmlFor={`${slot.id}-difficulty`} className="block">Difficulty</label>
+          <select id={`${slot.id}-difficulty`} value={difficulty} onChange={(e) => setDifficulty(e.target.value)} className={field}>
+            {(difficulties.some((d) => d.key === difficulty) ? difficulties : [{ key: difficulty, label: difficulty }, ...difficulties])
+              .map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
+          </select>
+        </div>
+        {hasParts ? current.parts!.map((p, i) => (
+          <div key={p.label} className="text-sm">
+            <label htmlFor={`${slot.id}-marks-${i}`} className="block">Part {p.label} marks</label>
+            <input id={`${slot.id}-marks-${i}`} type="number" min={1} value={partMarks[i] ?? ''} className={`${field} w-20`}
+              onChange={(e) => setPartMarks(partMarks.map((m, j) => (j === i ? e.target.value : m)))} />
+          </div>
+        )) : (
+          <div className="text-sm">
+            <label htmlFor={`${slot.id}-marks`} className="block">Marks</label>
+            <input id={`${slot.id}-marks`} type="number" min={1} value={marks} onChange={(e) => setMarks(e.target.value)}
+              className={`${field} w-20`} />
+          </div>
+        )}
+      </div>
       <BlockEditor group={slot.id} block={top} onChange={setTop} prefix="" stemOnly={hasParts} />
+      {!hasParts && <p className="text-sm text-ink/70">Rubric marks: {rubricTotal(top.rubric)} of {Number(marks) || 0}</p>}
       {parts.map((b, i) => (
         <fieldset key={i} className="space-y-2 rounded-lg border border-warm-border p-3">
           <legend className="px-1 text-sm font-medium">Part {current.parts![i].label}</legend>
           <BlockEditor group={slot.id} block={b} prefix={`Part ${current.parts![i].label}`} errors={partErrors(i)}
             onChange={(nb) => setParts(parts.map((x, j) => (j === i ? nb : x)))} />
+          <p className="text-sm text-ink/70">Rubric marks: {rubricTotal(b.rubric)} of {Number(partMarks[i]) || 0}</p>
         </fieldset>
       ))}
       <div className="flex gap-2">
         <button type="button" disabled={saving} onClick={save}
           className="rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white hover:bg-accent-hover">Save</button>
+        <button type="button" disabled={saving} onClick={regenerate} className={small}>Regenerate with these settings</button>
         {onCancel && <button type="button" onClick={onCancel} className={small}>Cancel</button>}
       </div>
     </div>

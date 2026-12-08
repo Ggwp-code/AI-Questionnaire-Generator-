@@ -1,6 +1,6 @@
 import type {
   ApprovalResult, DocumentInfo, ExportDoc, Options, Paper, PaperInput, PaperSummary, Passage,
-  RevisionContent, Revision, Step, Subject, Template, TemplateSpec, Topic, UploadResult, User, Dashboard,
+  RevisionContent, Revision, QuestionSettings, Step, Subject, Template, TemplateSpec, Topic, UploadResult, User, Dashboard,
 } from './tribunalTypes';
 
 const DEV_USER_KEY = 'tribunal.devUser';
@@ -135,10 +135,10 @@ export const createPaper = (input: PaperInput) =>
   send<{ paper_id: string; job_id: string }>('POST', '/papers', input);
 export const getPaper = (pid: string) => json<Paper>(`/papers/${pid}`);
 
-export const regenerateSlot = (pid: string, n: number) =>
-  send<{ job_id: string }>('POST', `/papers/${pid}/slots/${n}/regenerate`);
-export const editSlot = (pid: string, n: number, content: RevisionContent) =>
-  send<Revision>('PUT', `/papers/${pid}/slots/${n}`, { content });
+export const regenerateSlot = (pid: string, n: number, settings?: QuestionSettings) =>
+  send<{ job_id: string }>('POST', `/papers/${pid}/slots/${n}/regenerate`, settings ? { settings } : undefined);
+export const editSlot = (pid: string, n: number, content: RevisionContent, settings?: QuestionSettings) =>
+  send<Revision>('PUT', `/papers/${pid}/slots/${n}`, settings ? { content, settings } : { content });
 export const approveSlot = (pid: string, n: number, revisionId: string) =>
   send<ApprovalResult>('POST', `/papers/${pid}/slots/${n}/approve`, { revision_id: revisionId });
 

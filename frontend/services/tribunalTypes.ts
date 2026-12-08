@@ -163,12 +163,17 @@ export interface Revision {
 
 export interface Citation { passage_id: string; document_id: string; page_number: number; url: string }
 
+/** A question's own settings, changed from Edit (marks for a plain question, parts for one with parts). */
+export interface QuestionSettings { question_type: string; difficulty: string; marks?: number; parts?: number[] }
+
 export interface Slot {
   id: string;
   number: number;
   section: string;
   question_type: string;
   marks: number;
+  difficulty: string;
+  parts: number[] | null; // marks per part
   topic_title: string;
   status: SlotStatus;
   status_detail: string | null;
@@ -186,6 +191,7 @@ export interface Paper {
   config_snapshot_id: string;
   document_ids: string[];
   tokens_used: number;
+  total_marks: number;
   timings: { first_question_seconds: number | null; total_seconds: number | null };
   slots: Slot[];
 }

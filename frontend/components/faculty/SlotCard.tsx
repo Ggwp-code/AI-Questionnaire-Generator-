@@ -29,8 +29,8 @@ function Body({ c, slot, scope }: { c: { question: string; answer: string; rubri
   );
 }
 
-export default function SlotCard({ paper, slot, onChanged, types = [] }: {
-  paper: Paper; slot: Slot; onChanged: () => void; types?: Choice[];
+export default function SlotCard({ paper, slot, onChanged, types = [], difficulties = [] }: {
+  paper: Paper; slot: Slot; onChanged: () => void; types?: Choice[]; difficulties?: Choice[];
 }) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<ApiError | Error | null>(null);
@@ -92,7 +92,7 @@ export default function SlotCard({ paper, slot, onChanged, types = [] }: {
           )}
         </>
       )}
-      {editing && <SlotEditor paper={paper} slot={slot} onCancel={() => setEditing(false)}
+      {editing && <SlotEditor paper={paper} slot={slot} types={types} difficulties={difficulties} onCancel={() => setEditing(false)}
         onSaved={() => { setEditing(false); onChanged(); }} />}
       <StageHistory pid={paper.id} n={slot.number} />
       <div className="flex gap-2">

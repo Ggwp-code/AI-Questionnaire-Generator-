@@ -32,12 +32,13 @@ const rev = (o: Partial<Revision> = {}): Revision => ({
   approved_by: null, approved_at: null, ...o,
 });
 const slot = (o: Partial<Slot> = {}): Slot => ({
-  id: 's1', number: 1, section: 'A', question_type: 'long_answer', marks: 2, topic_title: 'T', status: 'drafted',
+  id: 's1', number: 1, section: 'A', question_type: 'long_answer', marks: 2, difficulty: 'easy', parts: null,
+  topic_title: 'T', status: 'drafted',
   status_detail: null, revision: rev(), citations: [{ passage_id: 'ps1', document_id: 'd1', page_number: 7, url: '/p' }], ...o,
 });
 const paper = (slots: Slot[], o: Partial<Paper> = {}): Paper => ({
   id: 'p1', title: 'Exam 1', status: 'drafted', error: null, subject_id: 's', template: { id: 't', name: 'Mid', version: 1 },
-  config_snapshot_id: 'c', document_ids: ['d1'], tokens_used: 0,
+  config_snapshot_id: 'c', document_ids: ['d1'], tokens_used: 0, total_marks: 2,
   timings: { first_question_seconds: 4, total_seconds: 20 }, slots, ...o,
 });
 
@@ -46,7 +47,8 @@ beforeEach(() => {
   vi.mocked(options).mockResolvedValue({
     question_types: [{ key: 'long_answer', label: 'Long answer' }, { key: 'mcq', label: 'Multiple choice' },
       { key: 'numerical', label: 'Numerical' }],
-    bloom_levels: [], difficulty_levels: [], default_ocr_languages: [],
+    bloom_levels: [], difficulty_levels: [{ key: 'easy', label: 'Easy' }, { key: 'hard', label: 'Hard' }],
+    default_ocr_languages: [],
   });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -407,5 +409,61 @@ describe('PaperPage', () => {
     render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
     expect(await screen.findByText('Paper failed')).toBeTruthy();
     expect(screen.queryByText('Loading paper')).toBeNull();
+  });
+
+  it('shows the question settings in the editor', async () => {
+    vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect((screen.getByLabelText('Type') as HTMLSelectElement).value).toBe('long_answer');
+    expect((screen.getByLabelText('Difficulty') as HTMLSelectElement).value).toBe('easy');
+    expect((screen.getByLabelText('Marks') as HTMLInputElement).value).toBe('2');
+    expect(screen.getByText('Rubric marks: 2 of 2')).toBeTruthy();
+  });
+
+  it('shows option boxes when the type becomes multiple choice', async () => {
+    vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.queryByLabelText('Option 1')).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText('Type'), 'mcq');
+    for (const n of [1, 2, 3, 4]) expect(screen.getByLabelText(`Option ${n}`)).toBeTruthy();
+    expect(screen.getByLabelText('Correct option 1')).toBeTruthy();
+  });
+
+  it('follows the marks in the rubric total and sends the settings with the content', async () => {
+    vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
+    vi.mocked(editSlot).mockResolvedValue(rev());
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const marks = screen.getByLabelText('Marks');
+    await userEvent.clear(marks);
+    await userEvent.type(marks, '4');
+    expect(screen.getByText('Rubric marks: 2 of 4')).toBeTruthy();
+    const rubric = screen.getByLabelText('Rubric marks 1');
+    await userEvent.clear(rubric);
+    await userEvent.type(rubric, '4');
+    await userEvent.selectOptions(screen.getByLabelText('Difficulty'), 'hard');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(vi.mocked(editSlot).mock.calls[0][3]).toEqual({ question_type: 'long_answer', difficulty: 'hard', marks: 4 });
+  });
+
+  it('regenerates with the chosen settings', async () => {
+    vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
+    vi.mocked(regenerateSlot).mockResolvedValue({ job_id: 'j' });
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await userEvent.selectOptions(screen.getByLabelText('Type'), 'numerical');
+    await userEvent.click(screen.getByRole('button', { name: 'Regenerate with these settings' }));
+    expect(regenerateSlot).toHaveBeenCalledWith('p1', 1, { question_type: 'numerical', difficulty: 'easy', marks: 2 });
+  });
+
+  it('sends no settings when they are unchanged', async () => {
+    vi.mocked(getPaper).mockResolvedValue(paper([slot()]));
+    vi.mocked(editSlot).mockResolvedValue(rev());
+    render(<PaperPage pid="p1" />, { wrapper: ViewerProvider });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(vi.mocked(editSlot).mock.calls[0][3]).toBeUndefined();
   });
 });

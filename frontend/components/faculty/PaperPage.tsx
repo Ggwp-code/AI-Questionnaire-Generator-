@@ -16,6 +16,7 @@ const btn = 'rounded-full border border-warm-border px-4 py-1.5 text-sm hover:bg
 export default function PaperPage({ pid }: { pid: string }) {
   const [paper, setPaper] = useState<Paper | null>(null);
   const [types, setTypes] = useState<Choice[]>([]);
+  const [difficulties, setDifficulties] = useState<Choice[]>([]);
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [optionsError, setOptionsError] = useState<ApiError | Error | null>(null);
   const [exportError, setExportError] = useState<ApiError | Error | null>(null);
@@ -26,7 +27,7 @@ export default function PaperPage({ pid }: { pid: string }) {
   );
   useEffect(() => {
     load();
-    options().then((o) => setTypes(o.question_types), setOptionsError);
+    options().then((o) => { setTypes(o.question_types); setDifficulties(o.difficulty_levels); }, setOptionsError);
   }, [load]);
 
   const active = !!paper?.slots.some((s) => s.status === 'pending' || s.status === 'running');
@@ -77,7 +78,7 @@ export default function PaperPage({ pid }: { pid: string }) {
             {paper.error && <p className="text-sm text-red-800">{paper.error}</p>}
           </header>
           <div className="space-y-3">
-            {paper.slots.map((s) => <SlotCard key={s.id} paper={paper} slot={s} types={types} onChanged={load} />)}
+            {paper.slots.map((s) => <SlotCard key={s.id} paper={paper} slot={s} types={types} difficulties={difficulties} onChanged={load} />)}
           </div>
           <div className="space-y-2">
             <ErrorNotice error={exportError} />
