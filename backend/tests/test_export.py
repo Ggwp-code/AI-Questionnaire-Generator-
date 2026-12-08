@@ -382,3 +382,68 @@ def test_export_gives_each_part_its_marks(ex):
     approve(ctx, pid)
     q = export(ctx, pid, "paper")["sections"][0]["questions"][0]
     assert [(p["label"], p["marks"]) for p in q["parts"]] == [("(a)", 1), ("(b)", 1)]
+
+
+def _layout_doc(**over):
+    q = {"number": 1, "marks": 2, "question": "Define pruning in decision trees.", "options": None,
+         "type_label": "Short answer"}
+    parts_q = {"number": 2, "marks": 3, "question": "Answer both parts.", "options": None, "type_label": "Long answer",
+               "parts": [{"label": "a", "question": "Explain overfitting.", "options": None, "marks": 2},
+                         {"label": "(b)", "question": "Name one remedy.", "options": None, "marks": 1}]}
+    doc = {"title": "Test 1", "exam_title": "Mid-semester examination", "subject": "Machine Learning",
+           "course_code": "21CS71", "duration_minutes": 90, "total_marks": 5, "instructions": ["Answer all questions"],
+           "sections": [{"title": "Section A", "answer_any": None, "questions": [q, parts_q]}]}
+    return {**doc, **over}
+
+
+def _pdf_text(data: bytes) -> list[str]:
+    import pypdfium2 as pdfium
+
+    pdf = pdfium.PdfDocument(data)
+    try:  # whitespace normalised: a cell may wrap its text onto several lines
+        return [" ".join(pdf[i].get_textpage().get_text_range().split()) for i in range(len(pdf))]
+    finally:
+        pdf.close()
+
+
+def test_pdf_has_the_exam_header_and_question_tables(cfg):
+    text = " ".join(_pdf_text(render(_layout_doc(), cfg)))
+    for want in ("Mid-semester examination", "Course: Machine Learning", "Course code: 21CS71", "Paper: Test 1",
+                 "Duration: 90 minutes", "Maximum marks: 5", "Answer all questions", "No.", "Marks", "Type",
+                 "Short answer", "Long answer", "(a) Explain overfitting.", "(b) Name one remedy."):
+        assert want in text, want
+    assert "[2]" not in text and "[3]" not in text
+
+
+def test_pdf_leaves_out_header_lines_that_are_not_set(cfg):
+    text = " ".join(_pdf_text(render(_layout_doc(exam_title=None, course_code=None, duration_minutes=None), cfg)))
+    assert "Course code" not in text and "Duration" not in text and "Course: Machine Learning" in text
+
+
+def test_pdf_repeats_the_column_headings_on_every_page(cfg):
+    long_q = [{"number": n, "marks": 2, "question": ("A long question about pruning. " * 12).strip(),
+               "options": ["First option", "Second option", "Third option", "Fourth option"], "type_label": "Multiple choice"}
+              for n in range(1, 31)]
+    pages = _pdf_text(render(_layout_doc(sections=[{"title": "Section A", "answer_any": None, "questions": long_q}]), cfg))
+    assert len(pages) > 1
+    for page in pages:
+        assert "Marks" in page and "Type" in page
+    assert " ".join(pages).count("Fourth option") == 30  # no option lost across page breaks
+
+
+def test_pdf_answer_key_shows_answers_and_rubrics(cfg):
+    doc = _layout_doc()
+    q = doc["sections"][0]["questions"][0]
+    q.update(answer="Removing branches that add little.", rubric=[{"criterion": "Defines pruning", "marks": 2}])
+    text = " ".join(_pdf_text(render(doc, cfg)))
+    assert "Answer: Removing branches that add little." in text and "Defines pruning (2)" in text
+
+
+def test_pdf_keeps_devanagari_in_a_table_cell(cfg):
+    font = Path("/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf")
+    if not font.exists():
+        pytest.skip("Devanagari font not installed")
+    doc = _layout_doc()
+    doc["sections"][0]["questions"][0]["question"] = "वृक्ष क्या है?"
+    text = " ".join(_pdf_text(render(doc, cfg, font)))
+    assert "वृ" in text

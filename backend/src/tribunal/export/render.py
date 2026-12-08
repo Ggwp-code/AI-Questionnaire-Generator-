@@ -5,7 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from fpdf import FPDF
+from fpdf import FPDF, FontFace
+from fpdf.enums import TableHeadingsDisplay
 from sqlalchemy.orm import Session
 
 from tribunal.db.models import Document, PaperTemplate, Passage, Subject, User
@@ -111,34 +112,69 @@ def render_pdf(doc: dict, *, font_regular: Path | None, font_bold: Path | None, 
     pdf.add_page()
     size = cfg.pdf_font_size
 
-    def line(text: str, style: str = "", scale: float = 1.0):
+    def line(text: str, style: str = "", scale: float = 1.0, align: str = "L"):
         pdf.set_font(family, style, size * scale)
-        pdf.multi_cell(0, size * scale * 0.5, text, new_x="LMARGIN", new_y="NEXT")
+        pdf.multi_cell(0, size * scale * 0.5, text, new_x="LMARGIN", new_y="NEXT", align=align)
 
-    line(doc["title"], "B", 1.5)
-    line(f"{doc['subject']} - Total marks: {doc['total_marks']:g}")
-    for ins in doc["instructions"]:
-        line(ins)
+    # Header: only the fields that are set, never a placeholder.
+    if doc.get("exam_title"):
+        line(doc["exam_title"], "B", 1.4, "C")
+    pdf.ln(size * 0.2)
+    details = [f"Course: {doc['subject']}"]
+    if doc.get("course_code"):
+        details.append(f"Course code: {doc['course_code']}")
+    details.append(f"Paper: {doc['title']}")
+    if doc.get("duration_minutes"):
+        details.append(f"Duration: {doc['duration_minutes']} minutes")
+    details.append(f"Maximum marks: {doc['total_marks']:g}")
+    for i in range(0, len(details), 2):
+        pdf.set_font(family, "", size)
+        pair = details[i:i + 2]
+        half = (pdf.w - pdf.l_margin - pdf.r_margin) / 2
+        pdf.cell(half, size * 0.55, pair[0])
+        pdf.cell(half, size * 0.55, pair[1] if len(pair) > 1 else "", align="R", new_x="LMARGIN", new_y="NEXT")
+    if doc["instructions"]:
+        pdf.ln(size * 0.2)
+        line("Instructions:", "B")
+        for ins in doc["instructions"]:
+            line(ins)
+
+    def label(raw: str) -> str:
+        return raw if raw.startswith("(") else f"({raw})"
+
+    def options(opts) -> list[str]:
+        return [f"{chr(65 + i)}. {o}" for i, o in enumerate(opts or [])]
+
+    def key_lines(unit: dict) -> list[str]:
+        if "answer" not in unit:
+            return []
+        out = [f"Answer: {unit['answer']}"] if unit.get("answer") else []
+        out += [f"- {r['criterion']} ({r['marks']:g})" for r in unit.get("rubric", [])]
+        out += [f"Source: {c['document']} p.{c['page']}" for c in unit.get("citations", [])]
+        return out
+
+    # One table per section: No. | question | Marks | Type, the heading row repeated on every page.
     for sec in doc["sections"]:
-        pdf.ln(size * 0.3)
+        pdf.ln(size * 0.4)
         any_note = f" (answer any {sec['answer_any']})" if sec["answer_any"] else ""
-        line(sec["title"] + any_note, "B", 1.2)
-        for q in sec["questions"]:
-            line(f"{q['number']}. {q['question']} [{q['marks']:g}]")
-            for i, opt in enumerate(q["options"] or []):
-                line(f"    {chr(65 + i)}. {opt}")
-            for pt in q.get("parts", []):
-                line(f"    ({pt['label']}) {pt['question']}")
-                for i, opt in enumerate(pt.get("options") or []):
-                    line(f"        {chr(65 + i)}. {opt}")
-            if "answer" in q:
-                line("Answer: " + q["answer"], "B")
+        pdf.set_font(family, "", size)
+        with pdf.table(col_widths=(8, 64, 10, 18), text_align=("CENTER", "LEFT", "CENTER", "CENTER"),
+                       line_height=size * 0.5, padding=1.5, repeat_headings=TableHeadingsDisplay.ON_TOP_OF_EVERY_PAGE,
+                       headings_style=FontFace(emphasis="BOLD")) as table:
+            head = table.row()
+            for heading in ("No.", sec["title"] + any_note, "Marks", "Type"):
+                head.cell(heading)
+            for q in sec["questions"]:
+                row = table.row()
+                row.cell(str(q["number"]))
+                row.cell("\n".join([q["question"], *options(q["options"]), *key_lines(q)]))
+                row.cell(f"{q['marks']:g}")
+                row.cell(q.get("type_label", ""))
                 for pt in q.get("parts", []):
-                    line(f"    ({pt['label']}) {pt['answer']}", "B")
-                    for r in pt.get("rubric", []):
-                        line(f"        - {r['criterion']} ({r['marks']:g})")
-                for r in q["rubric"]:
-                    line(f"    - {r['criterion']} ({r['marks']:g})")
-                for c in q.get("citations", []):
-                    line(f"    Source: {c['document']} p.{c['page']}")
+                    prow = table.row()
+                    prow.cell("")
+                    prow.cell("\n".join([f"{label(pt['label'])} {pt['question']}", *options(pt.get("options")),
+                                          *key_lines(pt)]))
+                    prow.cell(f"{pt['marks']:g}" if pt.get("marks") is not None else "")
+                    prow.cell("")
     return bytes(pdf.output())
